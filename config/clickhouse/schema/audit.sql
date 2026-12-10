@@ -306,6 +306,21 @@ FROM audit.event_lifecycle
 WHERE broker_copies > 1
 LIMIT 1 BY event_id
 UNION ALL
+-- The broker holds the event but its producer reported nothing: telemetry was
+-- lost (collector down past the SDK retries) or the producer is not
+-- instrumented. Delivery may be fine; the audit trail for it is not. Events
+-- near the 72 h edge are left out because their checkpoints may have expired.
+SELECT event_id, consumer_group, event_type, trace_id,
+       'missing_checkpoint', 'warning',
+       'in the broker, no published checkpoint from its producer',
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE broker_copies > 0 AND published = 0
+  AND first_broker_ts < refreshed_at - toIntervalSecond(grace)
+  AND first_broker_ts > refreshed_at - INTERVAL 71 HOUR
+LIMIT 1 BY event_id
+UNION ALL
 -- The group read past the event but left no outcome for it: it was skipped or
 -- the consumer died mid-processing after committing.
 SELECT event_id, consumer_group, event_type, trace_id,

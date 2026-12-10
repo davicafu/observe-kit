@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scenario.sh mark-fails|handler-fails|slow-consumer|poison|broker-down|reset
+# Usage: scenario.sh mark-fails|handler-fails|slow-consumer|poison|broker-down|telemetry-loss|reset
 # Injects one fault for ~2 s and checks the anomalies PRODUCT_SPEC.md §10
 # expects for the notifier's current mode (NOTIFIER_MODE, default naive).
 . "$(dirname "$0")/lib.sh"
@@ -53,7 +53,8 @@ slow-consumer)
 	check "one notification" eq "$(notifications "$e")" 1
 	;;
 poison)
-	# A message with a valid envelope and a payload that is not JSON.
+	# A message with a valid envelope and a payload that is not JSON, sent by a
+	# producer that emits no checkpoints (hence missing_checkpoint).
 	e=$(uuidgen | tr 'A-Z' 'a-z')
 	printf 'event_id:%s,event_type:order.created,producer:scenario-poison\tnot json\n' "$e" |
 		docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 \
@@ -61,9 +62,9 @@ poison)
 	pass "poison message $e sent"
 	wait_for 150 "lifecycle settled" "broker_settled $e"
 	if [ "$mode" = safe ]; then
-		expect_anomalies "$e" "discarded"
+		expect_anomalies "$e" "discarded,missing_checkpoint"
 	else
-		expect_anomalies "$e" "unrecovered_failure"
+		expect_anomalies "$e" "missing_checkpoint,unrecovered_failure"
 	fi
 	check "no notification" eq "$(notifications "$e")" 0
 	;;
@@ -81,15 +82,39 @@ broker-down)
 	expect_anomalies "$e" "late"
 	check "one notification" eq "$(notifications "$e")" 1
 	;;
+telemetry-loss)
+	# The collector stays down past the SDK's export retries, so the event is
+	# delivered but its checkpoints are dropped. Outbox and broker still see it.
+	docker compose stop otel-collector >/dev/null 2>&1
+	pass "otel-collector stopped"
+	e=$(order scenario-telemetry-loss)
+	wait_for 60 "event $e reached the broker" \
+		"eq \"\$(ch \"SELECT count() > 0 FROM audit.broker_messages FINAL WHERE event_id = '$e'\")\" 1"
+	sleep 90
+	docker compose start otel-collector >/dev/null 2>&1
+	pass "otel-collector started"
+	wait_for 180 "lifecycle settled" \
+		"eq \"\$(ch \"SELECT count() FROM audit.event_lifecycle WHERE event_id = '$e' AND refreshed_at > first_broker_ts + INTERVAL 70 SECOND\")\" 1"
+	check "no published checkpoint" eq "$(ch "SELECT max(published) FROM audit.event_lifecycle WHERE event_id = '$e'")" 0
+	# lost_in_consumer may also fire, once a later event moves the group past
+	# this offset: without checkpoints the consumer looks like it skipped it.
+	check "anomalies include missing_checkpoint" has_anomaly "$e" missing_checkpoint
+	check "one notification: only the telemetry was lost" eq "$(notifications "$e")" 1
+	# Leave telemetry flowing for the next scenario: the collector takes a while
+	# to be ready and the SDK exporters reconnect with backoff, dropping what
+	# they emit meanwhile. Each attempt sends a fresh probe order.
+	wait_for 300 "telemetry flows again" telemetry_flows
+	;;
 reset)
 	docker compose start kafka >/dev/null 2>&1
+	docker compose start otel-collector >/dev/null 2>&1
 	fault orders mark_fail 0
 	fault notifier handler_fail 0
 	fault notifier slow 0
-	pass "all faults off, kafka running"
+	pass "all faults off, kafka and otel-collector running"
 	;;
 *)
-	fail "unknown scenario '$1' (use mark-fails, handler-fails, slow-consumer, poison, broker-down or reset)"
+	fail "unknown scenario '$1' (use mark-fails, handler-fails, slow-consumer, poison, broker-down, telemetry-loss or reset)"
 	;;
 esac
 echo "scenario $1 passed ($mode)"

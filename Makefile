@@ -1,4 +1,4 @@
-.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-reset slo-demo slo-normal
+.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-telemetry-loss scenario-reset slo-demo slo-normal
 
 COMPOSE := docker compose
 
@@ -57,6 +57,10 @@ scenario-poison:
 ## scenario-broker-down: Kafka stops until the event is reported stuck_in_outbox, then recovers with no loss
 scenario-broker-down:
 	./scripts/scenario.sh broker-down
+
+## scenario-telemetry-loss: the collector is down past the SDK retries; delivery works, checkpoints are lost (missing_checkpoint)
+scenario-telemetry-loss:
+	./scripts/scenario.sh telemetry-loss
 
 ## scenario-reset: turn every fault off and make sure Kafka runs
 scenario-reset:

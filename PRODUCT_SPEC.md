@@ -177,6 +177,7 @@ A service that reports `processed` for an event the broker never received, or th
 | `stuck_in_outbox` | Committed, not published after the grace window | Broker down |
 | `lost_before_broker` | Marked as published in the outbox, absent from the broker | Defect in the publisher |
 | `duplicate_publish` | More than one broker message with the same `event_id`. Severity `info`: expected under at-least-once delivery, harmless if consumers are idempotent. | D1 |
+| `missing_checkpoint` | In the broker, with no `published` checkpoint from its producer after the grace window. Severity `warning`: delivery may be fine, but the audit trail is not. | Collector down; uninstrumented producer |
 | `lost_in_consumer` | In the broker and past the group's committed offset, with no `processed`, `failed` or `discarded` | Consumer crashes mid-processing |
 | `unrecovered_failure` | `failed`, offset already committed, and no later `processed` after the grace window. The failure is visible, but the message is still lost. | D2 |
 | `duplicate_processing` | More than one `processed` for the same (`event_id`, consumer group) | Non-idempotent consumer + D1 |
@@ -210,6 +211,7 @@ Under steady load with no faults, the lab reports **zero anomalies**. A false po
 | `make scenario-slow-consumer` | `notifier` adds latency | `late`, freshness SLO burn |
 | `make scenario-poison` | An undecodable payload | `discarded` |
 | `make scenario-broker-down` | Kafka stops for 1 minute | `stuck_in_outbox`, then recovery with no loss |
+| `make scenario-telemetry-loss` | The collector is down longer than the SDK export retries | `missing_checkpoint`, with the event still delivered |
 | `make scenario-reset` | Removes all faults | — |
 
 The intended narrative for each real defect: **detect** it with observe-kit, **fix** it in the service, and **show** the anomaly disappear under the same scenario.

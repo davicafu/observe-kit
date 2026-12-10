@@ -322,7 +322,7 @@
       "title": "Reconciliation",
       "items": [
         "One lifecycle row per event and consumer group",
-        "10 anomaly rules, thresholds in audit.settings",
+        "11 anomaly rules, thresholds in audit.settings",
         "Completeness and freshness SLOs with burn-rate alerts"
       ]
     },

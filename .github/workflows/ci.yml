@@ -71,6 +71,7 @@ jobs:
       - run: make scenario-slow-consumer
       - run: make scenario-poison
       - run: make scenario-broker-down
+      - run: make scenario-telemetry-loss
       - run: make scenario-reset
       - name: Show the stack on failure
         if: failure()

@@ -19,6 +19,7 @@ Alert `Delivery anomalies` fires once per rule when an event from the last long 
 | `duplicate_processing` | error | Processed more than once by one group | Broker copies (`duplicate_publish`), consumer mode | Deduplicate by `event_id` in the side-effect transaction (`safe` mode) |
 | `late` | warning | Processed after `freshness_seconds` (30 s), or still retrying past it | Consumer lag, slow downstream, broker outage | Scale or unblock the consumer; see [freshness-burn](freshness-burn.md) |
 | `out_of_order` | warning | For one key, a later offset was processed before an earlier one | Concurrent consumers or retries reordering a key | Process one key in one partition, sequentially |
+| `missing_checkpoint` | warning | In the broker, but its producer emitted no `published` checkpoint | Was `otel-collector` down or restarting (`docker compose ps`, its logs)? Is the `producer` in the event instrumented? | Restore the collector; instrument the producer. Delivery is unaffected, so nothing to replay. A `lost_in_consumer` on the same event may be the consumer's lost checkpoints, not a real loss: check the side effect |
 | `discarded` | warning | Dropped on purpose as a poison message | The `reason` on the `discarded` checkpoint | Fix the producer or the schema; replay if the data is needed |
 | `unidentified` | error | Broker message with no `event_id` header | The `producer` in the detail | Make the producer follow the envelope contract (§6.1) |
 

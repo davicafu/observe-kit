@@ -45,4 +45,14 @@ expect_anomalies() {
 }
 # has_anomaly <event_id> <rule>
 has_anomaly() { case ",$(anomalies "$1")," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
+# telemetry_flows: a fresh order's processed checkpoint reaches ClickHouse within 20 s.
+telemetry_flows() {
+	local p i
+	p=$(order scenario-telemetry-probe)
+	for i in 1 2 3 4 5 6 7; do
+		eq "$(ch "SELECT count() > 0 FROM otel.otel_logs WHERE EventName = 'audit.event.processed' AND LogAttributes['messaging.message.id'] = '$p'")" 1 && return 0
+		sleep 3
+	done
+	return 1
+}
 notifications() { pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$1'"; }

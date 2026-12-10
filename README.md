@@ -68,8 +68,9 @@ Each scenario reproduces a real delivery defect, and the lab must detect it. Eac
 | `make scenario-mark-fails` | Outbox publishes, then fails to mark the row | `duplicate_publish`, `duplicate_processing` | `duplicate_publish` (info) |
 | `make scenario-handler-fails` | Consumer commits the offset before the handler fails | `unrecovered_failure` | none |
 | `make scenario-slow-consumer` | `notifier` holds the event 40 s | `late` | `late` |
-| `make scenario-poison` | Payload that is not JSON | `unrecovered_failure` | `discarded` |
+| `make scenario-poison` | Payload that is not JSON, from a producer with no checkpoints | `unrecovered_failure`, `missing_checkpoint` | `discarded`, `missing_checkpoint` |
 | `make scenario-broker-down` | Kafka stops until the event is reported | `stuck_in_outbox`, then `late` only: delivered, no loss | same |
+| `make scenario-telemetry-loss` | The collector is down longer than the SDK retries | `missing_checkpoint`: delivered, but its audit trail was lost | same |
 
 The first two are real defects found in [hexagolab](https://github.com/davicafu/hexagolab). The lab's two reference services (`orders`, `notifier`) reproduce them in a `naive` mode and fix them in a `safe` mode, so the walkthrough is: detect, fix, and show the anomaly disappear. Auditing hexagolab itself comes later.
 
