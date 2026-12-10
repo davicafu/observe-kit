@@ -14,7 +14,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -44,7 +43,7 @@ func Setup(ctx context.Context, service string) (shutdown func(context.Context) 
 	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(logExp)), sdklog.WithResource(res))
 
 	otel.SetTracerProvider(tp)
-	global.SetLoggerProvider(lp)
+	otel.SetLoggerProvider(lp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 
 	return func(ctx context.Context) error {
@@ -52,7 +51,7 @@ func Setup(ctx context.Context, service string) (shutdown func(context.Context) 
 	}, nil
 }
 
-// NewLogger logs JSON to stdout and, through the global logger provider, to
+// NewLogger logs JSON to stdout and, through the global OTel logger provider, to
 // OTel. Records logged with a context carry its trace, so they join the
 // event's trace and checkpoints in ClickHouse.
 func NewLogger(service string) *slog.Logger {

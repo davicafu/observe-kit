@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/log/global"
 
 	"github.com/davicafu/observe-kit/internal/checkpoint"
 	"github.com/davicafu/observe-kit/internal/faults"
@@ -71,14 +70,18 @@ func run(log *slog.Logger) error {
 		MaxWait: 500 * time.Millisecond,
 		// CommitInterval 0 (default): CommitMessages is synchronous.
 	})
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			log.Warn("closing kafka reader", "error", err)
+		}
+	}()
 
 	fs := faults.New(notifier.FaultHandlerFail, notifier.FaultSlow)
 	p := notifier.NewProcessor(notifier.Config{
 		Mode:          mode,
 		Store:         store,
 		Committer:     reader,
-		Checkpoints:   checkpoint.New(global.GetLoggerProvider()),
+		Checkpoints:   checkpoint.New(otel.GetLoggerProvider()),
 		Faults:        fs,
 		Propagator:    otel.GetTextMapPropagator(),
 		Tracer:        otel.Tracer(service),

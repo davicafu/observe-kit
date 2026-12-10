@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/log/global"
 
 	"github.com/davicafu/observe-kit/internal/checkpoint"
 	"github.com/davicafu/observe-kit/internal/faults"
@@ -65,11 +64,16 @@ func run(log *slog.Logger) error {
 		RequiredAcks: kafka.RequireAll,
 		BatchTimeout: 10 * time.Millisecond, // the default 1 s batching would delay every event
 	}
-	defer writer.Close()
+	defer func() {
+		// Close flushes pending writes; a failure here can lose events not yet marked.
+		if err := writer.Close(); err != nil {
+			log.Warn("closing kafka writer", "error", err)
+		}
+	}()
 
 	prop := otel.GetTextMapPropagator()
 	tracer := otel.Tracer(service)
-	cp := checkpoint.New(global.GetLoggerProvider())
+	cp := checkpoint.New(otel.GetLoggerProvider())
 	fs := faults.New(orders.FaultMarkFail)
 
 	relay := orders.NewRelay(store, orders.NewKafkaPublisher(writer, service, prop, tracer), cp, fs, topic, log)

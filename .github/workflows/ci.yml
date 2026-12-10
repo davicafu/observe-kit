@@ -1,0 +1,79 @@
+# PRODUCT_SPEC.md §11.1: static checks, config validation, then the stack end to
+# end with the smoke test and every fault scenario, once per notifier mode.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+      - run: go test -race ./...
+      - name: Validate collector config
+        run: >
+          docker run --rm -e CLICKHOUSE_USER=ci -e CLICKHOUSE_PASSWORD=ci
+          -v "$PWD/config/otelcol/config.yaml:/config.yaml:ro"
+          otel/opentelemetry-collector-contrib:0.164.0 validate --config=/config.yaml
+      - name: Validate Prometheus config
+        run: >
+          docker run --rm --entrypoint promtool
+          -v "$PWD/config/prometheus/prometheus.yml:/prometheus.yml:ro"
+          prom/prometheus:v3.5.0 check config /prometheus.yml
+
+  e2e:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [naive, safe]
+    env:
+      NOTIFIER_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Create .env with throwaway passwords
+        run: |
+          {
+            echo "POSTGRES_USER=observe"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "CLICKHOUSE_USER=observe"
+            echo "CLICKHOUSE_PASSWORD=$(openssl rand -hex 16)"
+            echo "CLICKHOUSE_READER_PASSWORD=$(openssl rand -hex 16)"
+            echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)"
+            echo "ORDER_EVENTS_TOPIC=order-events"
+          } > .env
+      # `make up` applies the ClickHouse schema to the empty instance.
+      - run: make up
+      - run: make smoke
+      - run: make scenario-mark-fails
+      - run: make scenario-handler-fails
+      - run: make scenario-slow-consumer
+      - run: make scenario-poison
+      - run: make scenario-broker-down
+      - run: make scenario-reset
+      - name: Show the stack on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 200
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

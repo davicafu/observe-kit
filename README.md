@@ -79,6 +79,10 @@ Each scenario reproduces a real delivery defect, and the lab must detect it. Eac
 
 The first two are real defects found in [hexagolab](https://github.com/davicafu/hexagolab). The lab's two reference services (`orders`, `notifier`) reproduce them in a `naive` mode and fix them in a `safe` mode, so the walkthrough is: detect, fix, and show the anomaly disappear. Auditing hexagolab itself comes later.
 
+## CI
+
+`.github/workflows/ci.yml` runs `go vet`, `golangci-lint`, `go test -race`, validates the collector and Prometheus configs, then brings the stack up and runs `make smoke` and every scenario, once with `notifier` in `naive` mode and once in `safe` mode. The CI stack gets throwaway passwords generated in the job.
+
 ## SLOs and alerts
 
 | SLI | Objective | Alert |
