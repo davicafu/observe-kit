@@ -1,0 +1,47 @@
+.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails
+
+COMPOSE := docker compose
+
+.env:
+	cp .env.example .env
+	@echo "Created .env from .env.example. Change the passwords before sharing the stack."
+
+SERVICES := orders notifier
+
+## build: cross-compile the service binaries for the Linux containers (host arch)
+build:
+	@for s in $(SERVICES); do \
+		GOOS=linux CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/$$s ./cmd/$$s || exit 1; \
+	done
+
+## up: build, start the lab stack and wait until every service is healthy
+up: .env build
+	$(COMPOSE) up -d --build --wait
+
+## down: stop the stack (V=1 also removes the data volumes)
+down:
+	$(COMPOSE) down $(if $(V),-v,)
+
+## ps: show service status
+ps:
+	$(COMPOSE) ps
+
+## logs: follow logs (S=<service> for one service)
+logs:
+	$(COMPOSE) logs -f $(S)
+
+## test: run Go unit tests
+test:
+	go test ./...
+
+## smoke: end-to-end check on the running stack (~2 min)
+smoke:
+	./scripts/smoke.sh
+
+## scenario-mark-fails: D1, the relay fails to mark the outbox row (NOTIFIER_MODE picks the expectation)
+scenario-mark-fails:
+	./scripts/scenario.sh mark-fails
+
+## scenario-handler-fails: D2, the consumer handler fails
+scenario-handler-fails:
+	./scripts/scenario.sh handler-fails

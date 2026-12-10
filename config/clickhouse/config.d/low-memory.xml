@@ -1,0 +1,28 @@
+<!-- Keeps ClickHouse inside its container memory limit on a laptop-sized Docker VM. -->
+<clickhouse>
+    <max_server_memory_usage>1073741824</max_server_memory_usage>
+    <mark_cache_size>268435456</mark_cache_size>
+    <index_mark_cache_size>67108864</index_mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+
+    <!-- System logs the lab does not use. -->
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <latency_log remove="1"/>
+    <error_log remove="1"/>
+    <query_metric_log remove="1"/>
+
+    <!-- Fewer threads. On the 2-vCPU QEMU VM the defaults (300+ threads, most
+         idle) kept ClickHouse at ~50% CPU with no load. -->
+    <max_thread_pool_free_size>16</max_thread_pool_free_size>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+    <background_buffer_flush_schedule_pool_size>2</background_buffer_flush_schedule_pool_size>
+    <background_distributed_schedule_pool_size>2</background_distributed_schedule_pool_size>
+    <background_fetches_pool_size>2</background_fetches_pool_size>
+    <background_move_pool_size>2</background_move_pool_size>
+    <background_common_pool_size>2</background_common_pool_size>
+    <background_message_broker_schedule_pool_size>2</background_message_broker_schedule_pool_size>
+    <background_streaming_schedule_pool_size>2</background_streaming_schedule_pool_size>
+</clickhouse>
