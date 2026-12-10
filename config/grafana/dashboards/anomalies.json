@@ -370,6 +370,23 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "event_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Event detail: lifecycle, trace and logs",
+                    "url": "/d/observe-kit-event?var-event_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "severity"
             },
             "properties": [
@@ -389,32 +406,15 @@
                         "color": "red",
                         "index": 0
                       },
-                      "info": {
-                        "color": "blue",
-                        "index": 1
-                      },
                       "warning": {
                         "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "color": "blue",
                         "index": 2
                       }
                     }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "event_id"
-            },
-            "properties": [
-              {
-                "id": "links",
-                "value": [
-                  {
-                    "title": "Event detail: lifecycle, trace and logs",
-                    "url": "/d/observe-kit-event?var-event_id=${__value.raw}"
                   }
                 ]
               }

@@ -102,7 +102,48 @@
           "queryType": "table",
           "rawSql": "SELECT rule, severity, consumer_group, detail\nFROM audit.anomalies\nWHERE event_id = '$event_id'\nORDER BY indexOf(['error', 'warning', 'info'], severity), rule"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "error": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": 4,
@@ -128,7 +169,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "-- Checkpoints and application logs of the event: both carry its trace,\n-- and checkpoints also carry the event ID (some may lack a trace).\nSELECT\n    Timestamp AS time,\n    ServiceName AS service,\n    multiIf(SeverityNumber >= 17, 'error', SeverityNumber >= 13, 'warn', 'info') AS level,\n    if(EventName != '', EventName, Body) AS message,\n    LogAttributes['messaging.consumer.group.name'] AS consumer_group,\n    if(LogAttributes['audit.reason'] != '', LogAttributes['audit.reason'], LogAttributes['error']) AS reason,\n    toJSONString(LogAttributes) AS attributes\nFROM otel.otel_logs\nWHERE Timestamp > now() - INTERVAL 3 DAY\n  AND (TraceId = '$trace_id' OR LogAttributes['messaging.message.id'] = '$event_id')\nORDER BY Timestamp"
+          "rawSql": "-- Checkpoints and application logs of the event: both carry its trace,\n-- and checkpoints also carry the event ID (some may lack a trace).\nSELECT\n    Timestamp AS time,\n    ServiceName AS service,\n    multiIf(SeverityNumber >= 17, 'error', SeverityNumber >= 13, 'warn', SeverityNumber >= 9, 'info',\n            SeverityNumber >= 5, 'debug', SeverityNumber >= 1, 'trace', 'info') AS level,\n    if(EventName != '', EventName, Body) AS message,\n    LogAttributes['messaging.consumer.group.name'] AS consumer_group,\n    if(LogAttributes['audit.reason'] != '', LogAttributes['audit.reason'], LogAttributes['error']) AS reason,\n    toJSONString(LogAttributes) AS attributes\nFROM otel.otel_logs\nWHERE Timestamp > now() - INTERVAL 3 DAY\n  AND (TraceId = '$trace_id' OR LogAttributes['messaging.message.id'] = '$event_id')\nORDER BY Timestamp"
         }
       ],
       "fieldConfig": {
@@ -143,6 +184,50 @@
               {
                 "id": "custom.inspect",
                 "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "level"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "error": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warn": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "color": "blue",
+                        "index": 2
+                      },
+                      "debug": {
+                        "color": "purple",
+                        "index": 3
+                      },
+                      "trace": {
+                        "color": "#8e8e8e",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }
