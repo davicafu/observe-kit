@@ -427,5 +427,13 @@
         "sortBy": []
       }
     }
+  ],
+  "links": [
+    {
+      "title": "Services (RED)",
+      "type": "link",
+      "url": "/d/observe-kit-red",
+      "icon": "dashboard"
+    }
   ]
 }

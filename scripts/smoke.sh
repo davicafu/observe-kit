@@ -43,6 +43,9 @@ check "grafana datasource is working" output_has \
 	"$(docker compose exec -T grafana sh -c 'wget -qO- --header "Authorization: Basic $(printf admin:%s "$GF_SECURITY_ADMIN_PASSWORD" | base64)" http://127.0.0.1:3000/api/datasources/uid/clickhouse/health' 2>&1 || true)" '"status":"OK"'
 check "anomalies dashboard is provisioned" curl -sf -o /dev/null localhost:3000/api/dashboards/uid/observe-kit-anomalies
 check "event dashboard is provisioned" curl -sf -o /dev/null localhost:3000/api/dashboards/uid/observe-kit-event
+check "RED dashboard is provisioned" curl -sf -o /dev/null localhost:3000/api/dashboards/uid/observe-kit-red
+red_metrics() { output_has "$(docker compose exec -T prometheus wget -qO- "http://127.0.0.1:9090/api/v1/query?query=traces_span_metrics_calls_total%7Bspan_name%3D%22process%20order-events%22%7D" </dev/null)" '"span_name":"process order-events"'; }
+wait_for 60 "Prometheus has span metrics for the consumer" red_metrics
 check "three alert rules evaluate without errors" eq "$(docker compose exec -T grafana sh -c 'wget -qO- --header "Authorization: Basic $(printf admin:%s "$GF_SECURITY_ADMIN_PASSWORD" | base64)" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules' </dev/null |
 	grep -o '"health":"[a-z]*"' | sort | uniq -c | tr -s ' ')" ' 3 "health":"ok"'
 

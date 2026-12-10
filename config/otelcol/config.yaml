@@ -1,4 +1,5 @@
-# Collector pipeline for M1: checkpoints and audit records (logs) and traces go to ClickHouse.
+# Collector pipelines: checkpoints, application logs and traces go to ClickHouse;
+# RED metrics derived from spans go to Prometheus, which scrapes this collector.
 receivers:
   otlp:
     protocols:
@@ -32,6 +33,19 @@ exporters:
     sending_queue:
       enabled: true
 
+  # RED metrics per service and span: calls, errors (status.code) and duration.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+connectors:
+  span_metrics:
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s, 30s, 60s]
+    dimensions:
+      - name: messaging.destination.name
+    metrics_flush_interval: 15s
+
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
@@ -46,4 +60,7 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [clickhouse]
+      exporters: [clickhouse, span_metrics]
+    metrics:
+      receivers: [span_metrics]
+      exporters: [prometheus]

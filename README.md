@@ -58,7 +58,8 @@ make smoke               # end-to-end check, about 2 min
 ```
 
 - Anomalies dashboard: http://localhost:3000/d/observe-kit-anomalies (anonymous viewer). Click an `event_id` to open its lifecycle, trace and logs.
-- Grafana does not pick up a new or changed dashboard file by itself: run `docker compose restart grafana`.
+- Services dashboard (rate, errors, p95 duration per span, from Prometheus): http://localhost:3000/d/observe-kit-red.
+- Grafana and the collector do not pick up changed config files by themselves: run `docker compose restart grafana` (dashboards, alerts) or `docker compose restart otel-collector`.
 - Rule thresholds live in `audit.settings` (`grace_seconds`, `freshness_seconds`); change one with `./scripts/settings.sh <name> <value>`.
 - `orders` API: `POST http://localhost:18080/orders` with `{"customer_id": "c1", "amount_cents": 500}`.
 - `notifier` runs in `naive` mode by default. Switch with `NOTIFIER_MODE=safe docker compose up -d notifier`; the scenarios read the running mode and check the matching expectation.
