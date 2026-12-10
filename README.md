@@ -24,20 +24,12 @@ It is a lab and a reference, not a product. The point is to make delivery guaran
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  hx[orders<br/>outbox + relay] -- Kafka --> nt[notifier<br/>consumer]
-  hx -. outbox table .-> pg[(Postgres)]
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img src="docs/diagrams/architecture-light.svg" alt="Architecture: a client places an order in orders, which writes the order and an outbox row to Postgres and publishes the event to Kafka; notifier consumes it and writes a notification. Both services send checkpoints, logs and traces over OTLP to the OTel Collector, which stores them in ClickHouse and exposes span metrics that Prometheus scrapes. ClickHouse also reads the outbox read-only and the topic with an observer consumer group. Grafana queries ClickHouse and Prometheus; an engineer follows its alerts.">
+</picture>
 
-  hx & nt -- OTLP: checkpoints, logs, audit records, traces --> col[OTel Collector]
-  col --> ch[(ClickHouse)]
-  col -- RED metrics from spans --> prom[Prometheus]
-
-  pg -- PostgreSQL engine, read-only --> ch
-  kafka[(Kafka topics)] -- Kafka engine, observer group --> ch
-
-  ch & prom --> grafana[Grafana]
-```
+The interactive version, with the source behind each component, is [`docs/diagrams/architecture.html`](docs/diagrams/architecture.html) (open it locally). It is generated with [Archify](https://github.com/tt-a1i/archify) from [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json).
 
 Three independent sources are reconciled per event:
 
