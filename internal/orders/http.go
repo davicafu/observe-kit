@@ -37,11 +37,12 @@ func CreateOrderHandler(store *Store, cp *checkpoint.Emitter, prop propagation.T
 		e, err := store.CreateOrder(ctx, req.CustomerID, req.AmountCents, tc["traceparent"])
 		if err != nil {
 			span.RecordError(err)
-			log.Error("create order failed", "error", err)
+			log.ErrorContext(ctx, "create order failed", "error", err)
 			http.Error(w, "could not create order", http.StatusInternalServerError)
 			return
 		}
 		cp.Emit(ctx, checkpoint.Committed, checkpoint.Point{EventID: e.ID, EventType: e.Type, Topic: topic})
+		log.InfoContext(ctx, "order created", "order_id", e.AggregateID, "event_id", e.ID)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

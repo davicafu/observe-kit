@@ -26,7 +26,7 @@ import (
 const service = "orders"
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := telemetry.NewLogger(service)
 	if err := run(log); err != nil {
 		log.Error("orders stopped", "error", err)
 		os.Exit(1)

@@ -88,6 +88,23 @@
                 ]
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "event_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Event detail: lifecycle, trace and logs",
+                    "url": "/d/observe-kit-event?var-event_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
           }
         ]
       },

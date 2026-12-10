@@ -1,0 +1,182 @@
+{
+  "uid": "observe-kit-event",
+  "title": "Event detail",
+  "tags": [
+    "observe-kit"
+  ],
+  "schemaVersion": 41,
+  "time": {
+    "from": "now-3d",
+    "to": "now"
+  },
+  "refresh": "",
+  "description": "Lifecycle, anomalies, trace and logs of one event. Open it from the anomalies dashboard.",
+  "links": [
+    {
+      "title": "Anomalies",
+      "type": "link",
+      "url": "/d/observe-kit-anomalies",
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "event_id",
+        "label": "Event ID",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "trace_id",
+        "label": "Trace ID",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "hide": 0,
+        "refresh": 1,
+        "definition": "SELECT any(trace_id) FROM audit.event_lifecycle WHERE event_id = '$event_id'",
+        "query": "SELECT any(trace_id) FROM audit.event_lifecycle WHERE event_id = '$event_id'"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Lifecycle",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "One row per consumer group (audit.event_lifecycle, refreshed every 30 s).",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT\n    consumer_group,\n    event_type,\n    in_outbox,\n    committed_at,\n    outbox_published,\n    published,\n    broker_copies,\n    consumed,\n    processed,\n    failed,\n    discarded,\n    last_processed_at,\n    refreshed_at\nFROM audit.event_lifecycle\nWHERE event_id = '$event_id'\nORDER BY consumer_group"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Anomalies",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT rule, severity, consumer_group, detail\nFROM audit.anomalies\nWHERE event_id = '$event_id'\nORDER BY severity = 'info', rule"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "traces",
+      "title": "Trace",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "From otel.otel_traces. Empty when the trace was sampled out or has expired.",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 3,
+          "queryType": "traces",
+          "rawSql": "SELECT\n    TraceId AS traceID,\n    SpanId AS spanID,\n    ParentSpanId AS parentSpanID,\n    ServiceName AS serviceName,\n    SpanName AS operationName,\n    toUnixTimestamp64Nano(Timestamp) / 1000000 AS startTime,\n    Duration / 1000000 AS duration,\n    arrayMap(k -> map('key', k, 'value', SpanAttributes[k]), mapKeys(SpanAttributes)) AS tags,\n    arrayMap(k -> map('key', k, 'value', ResourceAttributes[k]), mapKeys(ResourceAttributes)) AS serviceTags,\n    if(StatusCode = 'Error', 2, 0) AS statusCode,\n    StatusMessage AS statusMessage\nFROM otel.otel_traces\nWHERE TraceId = '$trace_id'\nORDER BY startTime"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Checkpoints and logs",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "-- Checkpoints and application logs of the event: both carry its trace,\n-- and checkpoints also carry the event ID (some may lack a trace).\nSELECT\n    Timestamp AS time,\n    ServiceName AS service,\n    multiIf(SeverityNumber >= 17, 'error', SeverityNumber >= 13, 'warn', 'info') AS level,\n    if(EventName != '', EventName, Body) AS message,\n    LogAttributes['messaging.consumer.group.name'] AS consumer_group,\n    if(LogAttributes['audit.reason'] != '', LogAttributes['audit.reason'], LogAttributes['error']) AS reason,\n    toJSONString(LogAttributes) AS attributes\nFROM otel.otel_logs\nWHERE Timestamp > now() - INTERVAL 3 DAY\n  AND (TraceId = '$trace_id' OR LogAttributes['messaging.message.id'] = '$event_id')\nORDER BY Timestamp"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "attributes"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

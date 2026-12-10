@@ -82,17 +82,17 @@ func (r *Relay) RunOnce(ctx context.Context) error {
 		if err := r.pub.Publish(ctx, e); err != nil {
 			return fmt.Errorf("publish %s: %w", e.ID, err)
 		}
-		// Emit within the event's own trace so the checkpoint links to it.
+		// Emit and log within the event's own trace so both link to it.
 		evCtx := otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier{"traceparent": e.Traceparent})
 		r.cp.Emit(evCtx, checkpoint.Published, checkpoint.Point{EventID: e.ID, EventType: e.Type, Topic: r.topic})
 
 		if r.faults.Fire(FaultMarkFail) {
-			r.log.Warn("fault: outbox row not marked after publish", "event_id", e.ID)
+			r.log.WarnContext(evCtx, "fault: outbox row not marked after publish", "event_id", e.ID)
 			continue
 		}
 		if err := r.store.MarkPublished(ctx, e.ID); err != nil {
 			// The event stays pending and is published again: at-least-once.
-			r.log.Warn("mark published failed", "event_id", e.ID, "error", err)
+			r.log.WarnContext(evCtx, "mark published failed", "event_id", e.ID, "error", err)
 		}
 	}
 	return nil

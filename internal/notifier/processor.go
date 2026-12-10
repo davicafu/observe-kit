@@ -165,8 +165,9 @@ func (p *Processor) process(ctx context.Context, msg kafka.Message, pt checkpoin
 	}
 	if written {
 		p.Checkpoints.Emit(ctx, checkpoint.Processed, pt)
+		p.Log.InfoContext(ctx, "notification sent", "event_id", pt.EventID, "order_id", n.OrderID)
 	} else {
-		p.Log.Info("duplicate skipped", "event_id", pt.EventID)
+		p.Log.InfoContext(ctx, "duplicate skipped", "event_id", pt.EventID)
 	}
 	return nil
 }
@@ -176,14 +177,14 @@ func (p *Processor) fail(ctx context.Context, span trace.Span, pt checkpoint.Poi
 	span.SetStatus(codes.Error, err.Error())
 	pt.Reason = err.Error()
 	p.Checkpoints.Emit(ctx, checkpoint.Failed, pt)
-	p.Log.Warn("processing failed", "event_id", pt.EventID, "error", err)
+	p.Log.WarnContext(ctx, "processing failed", "event_id", pt.EventID, "error", err)
 }
 
 func (p *Processor) discard(ctx context.Context, span trace.Span, msg kafka.Message, pt checkpoint.Point, reason string) error {
 	span.SetStatus(codes.Error, reason)
 	pt.Reason = reason
 	p.Checkpoints.Emit(ctx, checkpoint.Discarded, pt)
-	p.Log.Warn("message discarded", "event_id", pt.EventID, "reason", reason)
+	p.Log.WarnContext(ctx, "message discarded", "event_id", pt.EventID, "reason", reason)
 	if err := p.Committer.CommitMessages(ctx, msg); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}

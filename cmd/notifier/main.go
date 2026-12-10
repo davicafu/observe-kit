@@ -27,7 +27,7 @@ import (
 const service = "notifier"
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := telemetry.NewLogger(service)
 	if err := run(log); err != nil {
 		log.Error("notifier stopped", "error", err)
 		os.Exit(1)

@@ -5,6 +5,10 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
+
+	"go.opentelemetry.io/contrib/bridges/otelslog"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -46,4 +50,11 @@ func Setup(ctx context.Context, service string) (shutdown func(context.Context) 
 	return func(ctx context.Context) error {
 		return errors.Join(tp.Shutdown(ctx), lp.Shutdown(ctx))
 	}, nil
+}
+
+// NewLogger logs JSON to stdout and, through the global logger provider, to
+// OTel. Records logged with a context carry its trace, so they join the
+// event's trace and checkpoints in ClickHouse.
+func NewLogger(service string) *slog.Logger {
+	return slog.New(slog.NewMultiHandler(slog.NewJSONHandler(os.Stdout, nil), otelslog.NewHandler(service)))
 }
