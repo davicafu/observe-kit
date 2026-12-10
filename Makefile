@@ -1,4 +1,4 @@
-.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails
+.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-reset
 
 COMPOSE := docker compose
 
@@ -45,3 +45,19 @@ scenario-mark-fails:
 ## scenario-handler-fails: D2, the consumer handler fails
 scenario-handler-fails:
 	./scripts/scenario.sh handler-fails
+
+## scenario-slow-consumer: notifier holds each event 40 s (late)
+scenario-slow-consumer:
+	./scripts/scenario.sh slow-consumer
+
+## scenario-poison: a message whose payload is not JSON (discarded in safe mode)
+scenario-poison:
+	./scripts/scenario.sh poison
+
+## scenario-broker-down: Kafka stops until the event is reported stuck_in_outbox, then recovers with no loss
+scenario-broker-down:
+	./scripts/scenario.sh broker-down
+
+## scenario-reset: turn every fault off and make sure Kafka runs
+scenario-reset:
+	./scripts/scenario.sh reset

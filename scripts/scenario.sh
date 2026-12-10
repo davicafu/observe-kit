@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scenario.sh mark-fails|handler-fails
+# Usage: scenario.sh mark-fails|handler-fails|slow-consumer|poison|broker-down|reset
 # Injects one fault for ~2 s and checks the anomalies PRODUCT_SPEC.md §10
 # expects for the notifier's current mode (NOTIFIER_MODE, default naive).
 . "$(dirname "$0")/lib.sh"
@@ -19,10 +19,10 @@ mark-fails)
 	wait_for 150 "lifecycle settled" "settled $e"
 	check "broker holds more than one copy" test "$(ch "SELECT count() FROM audit.broker_messages FINAL WHERE event_id = '$e'")" -gt 1
 	if [ "$mode" = safe ]; then
-		check "anomalies: duplicate_publish only" eq "$(anomalies "$e")" "duplicate_publish"
+		expect_anomalies "$e" "duplicate_publish"
 		check "one notification (deduplicated)" eq "$(pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$e'")" 1
 	else
-		check "anomalies: duplicate_processing, duplicate_publish" eq "$(anomalies "$e")" "duplicate_processing,duplicate_publish"
+		expect_anomalies "$e" "duplicate_processing,duplicate_publish"
 		check "more than one notification" test "$(pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$e'")" -gt 1
 	fi
 	;;
@@ -34,16 +34,62 @@ handler-fails)
 	pass "event $e consumed while handler_fail was on"
 	if [ "$mode" = safe ]; then
 		wait_for 150 "lifecycle settled" "settled $e"
-		check "no anomaly: retried until processed" eq "$(anomalies "$e")" ""
+		expect_anomalies "$e" ""
 		check "one notification" eq "$(pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$e'")" 1
 	else
 		wait_for 150 "lifecycle settled" "failed_settled $e"
-		check "anomalies: unrecovered_failure" eq "$(anomalies "$e")" "unrecovered_failure"
+		expect_anomalies "$e" "unrecovered_failure"
 		check "no notification: the event is lost" eq "$(pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$e'")" 0
 	fi
 	;;
+slow-consumer)
+	# The slow fault holds each event 40 s, above the 30 s freshness threshold.
+	fault notifier slow 1
+	e=$(order scenario-slow-consumer)
+	wait_for 60 "event $e consumed while slow was on" "consumed $e"
+	fault notifier slow 0
+	wait_for 180 "lifecycle settled" "settled $e"
+	expect_anomalies "$e" "late"
+	check "one notification" eq "$(notifications "$e")" 1
+	;;
+poison)
+	# A message with a valid envelope and a payload that is not JSON.
+	e=$(uuidgen | tr 'A-Z' 'a-z')
+	printf 'event_id:%s,event_type:order.created,producer:scenario-poison\tnot json\n' "$e" |
+		docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 \
+			--topic order-events --property parse.headers=true >/dev/null
+	pass "poison message $e sent"
+	wait_for 150 "lifecycle settled" "broker_settled $e"
+	if [ "$mode" = safe ]; then
+		expect_anomalies "$e" "discarded"
+	else
+		expect_anomalies "$e" "unrecovered_failure"
+	fi
+	check "no notification" eq "$(notifications "$e")" 0
+	;;
+broker-down)
+	docker compose stop kafka >/dev/null 2>&1
+	pass "kafka stopped"
+	e=$(order scenario-broker-down)
+	wait_for 180 "stuck_in_outbox reported for $e while Kafka is down" "has_anomaly $e stuck_in_outbox"
+	docker compose start kafka >/dev/null 2>&1
+	pass "kafka started"
+	# Waits on delivery, not on the healthcheck: on a loaded host the Kafka CLI
+	# healthcheck can lag minutes behind a broker that already serves clients.
+	wait_for 420 "event processed after recovery" "settled $e"
+	# Delivered with no loss, but long after the freshness threshold.
+	expect_anomalies "$e" "late"
+	check "one notification" eq "$(notifications "$e")" 1
+	;;
+reset)
+	docker compose start kafka >/dev/null 2>&1
+	fault orders mark_fail 0
+	fault notifier handler_fail 0
+	fault notifier slow 0
+	pass "all faults off, kafka running"
+	;;
 *)
-	fail "unknown scenario '$1' (use mark-fails or handler-fails)"
+	fail "unknown scenario '$1' (use mark-fails, handler-fails, slow-consumer, poison, broker-down or reset)"
 	;;
 esac
 echo "scenario $1 passed ($mode)"

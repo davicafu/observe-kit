@@ -272,7 +272,9 @@ SELECT event_id, consumer_group, event_type, trace_id,
        format('committed {} s ago, not published', toString(dateDiff('second', committed_at, refreshed_at))) AS detail,
        refreshed_at
 FROM audit.event_lifecycle
-WHERE in_outbox = 1 AND outbox_published = 0 AND broker_copies = 0
+-- No sign of publication from any source: the producer's published checkpoint
+-- arrives before the broker copy is ingested and before the row is marked.
+WHERE in_outbox = 1 AND outbox_published = 0 AND published = 0 AND broker_copies = 0
   AND committed_at < refreshed_at - toIntervalSecond(grace)
 LIMIT 1 BY event_id
 UNION ALL

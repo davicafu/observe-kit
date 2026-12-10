@@ -29,15 +29,14 @@ flowchart LR
   hx[orders<br/>outbox + relay] -- Kafka --> nt[notifier<br/>consumer]
   hx -. outbox table .-> pg[(Postgres)]
 
-  hx & nt -- OTLP: checkpoints, audit records, traces --> col[OTel Collector]
+  hx & nt -- OTLP: checkpoints, logs, audit records, traces --> col[OTel Collector]
   col --> ch[(ClickHouse)]
-  col --> tempo[Tempo]
-  col --> prom[Prometheus]
+  col -- RED metrics from spans --> prom[Prometheus]
 
   pg -- PostgreSQL engine, read-only --> ch
   kafka[(Kafka topics)] -- Kafka engine, observer group --> ch
 
-  ch & tempo & prom --> grafana[Grafana]
+  ch & prom --> grafana[Grafana]
 ```
 
 Three independent sources are reconciled per event:
@@ -58,22 +57,24 @@ make up                  # build the services, start the stack, apply the ClickH
 make smoke               # end-to-end check, about 2 min
 ```
 
-- Anomalies dashboard: http://localhost:3000/d/observe-kit-anomalies (anonymous viewer).
+- Anomalies dashboard: http://localhost:3000/d/observe-kit-anomalies (anonymous viewer). Click an `event_id` to open its lifecycle, trace and logs.
+- Grafana does not pick up a new or changed dashboard file by itself: run `docker compose restart grafana`.
+- Rule thresholds live in `audit.settings` (`grace_seconds`, `freshness_seconds`); insert a new row to change one.
 - `orders` API: `POST http://localhost:18080/orders` with `{"customer_id": "c1", "amount_cents": 500}`.
 - `notifier` runs in `naive` mode by default. Switch with `NOTIFIER_MODE=safe docker compose up -d notifier`; the scenarios read the running mode and check the matching expectation.
 - On a laptop, keep the machine awake during long runs (`caffeinate -i make smoke` on macOS): a sleeping host freezes the VM and the checks time out.
 
 ## Fault scenarios
 
-Each scenario reproduces a real delivery defect, and the lab must detect it. The first two exist today (M1); the rest arrive in M2.
+Each scenario reproduces a real delivery defect, and the lab must detect it. Each one checks that its event raises the expected anomaly and no other, for the mode `notifier` is running in. `make scenario-reset` turns every fault off.
 
-| Command | Fault | Detected as |
-|---|---|---|
-| `make scenario-mark-fails` | Outbox publishes, then fails to mark the row | `duplicate_publish` (+ `duplicate_processing` if the consumer is not idempotent) |
-| `make scenario-handler-fails` | Consumer commits the offset before the handler fails | `unrecovered_failure` |
-| `make scenario-slow-consumer` | Consumer lag | `late`, freshness SLO burn |
-| `make scenario-poison` | Undecodable payload | `discarded` |
-| `make scenario-broker-down` | Kafka down for 1 minute | `stuck_in_outbox`, then recovery |
+| Command | Fault | `naive` | `safe` |
+|---|---|---|---|
+| `make scenario-mark-fails` | Outbox publishes, then fails to mark the row | `duplicate_publish`, `duplicate_processing` | `duplicate_publish` (info) |
+| `make scenario-handler-fails` | Consumer commits the offset before the handler fails | `unrecovered_failure` | none |
+| `make scenario-slow-consumer` | `notifier` holds the event 40 s | `late` | `late` |
+| `make scenario-poison` | Payload that is not JSON | `unrecovered_failure` | `discarded` |
+| `make scenario-broker-down` | Kafka stops until the event is reported | `stuck_in_outbox`, then `late` only: delivered, no loss | same |
 
 The first two are real defects found in [hexagolab](https://github.com/davicafu/hexagolab). The lab's two reference services (`orders`, `notifier`) reproduce them in a `naive` mode and fix them in a `safe` mode, so the walkthrough is: detect, fix, and show the anomaly disappear. Auditing hexagolab itself comes later.
 

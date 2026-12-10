@@ -31,3 +31,18 @@ anomalies() { ch "SELECT arrayStringConcat(arraySort(groupUniqArray(rule)), ',')
 # 60 s grace window, so every rule has had its chance to fire.
 settled() { eq "$(ch "SELECT count() FROM audit.event_lifecycle WHERE event_id = '$1' AND processed >= 1 AND refreshed_at > committed_at + INTERVAL 70 SECOND")" 1; }
 failed_settled() { eq "$(ch "SELECT count() FROM audit.event_lifecycle WHERE event_id = '$1' AND failed >= 1 AND refreshed_at > last_failed_at + INTERVAL 70 SECOND")" 1; }
+# broker_settled <event_id>: consumed, and the lifecycle was refreshed past the
+# grace window after the message reached the broker (for events with no outbox row).
+broker_settled() { eq "$(ch "SELECT count() FROM audit.event_lifecycle WHERE event_id = '$1' AND consumed >= 1 AND refreshed_at > first_broker_ts + INTERVAL 70 SECOND")" 1; }
+# consumed <event_id>: the consumer has read the event.
+consumed() { eq "$(ch "SELECT count() > 0 FROM otel.otel_logs WHERE EventName = 'audit.event.consumed' AND LogAttributes['messaging.message.id'] = '$1'")" 1; }
+# expect_anomalies <event_id> <sorted,rules> checks the exact set and shows
+# what was found on failure ("" means none).
+expect_anomalies() {
+	local got
+	got=$(anomalies "$1")
+	if [ "$got" = "$2" ]; then pass "anomalies: ${2:-none}"; else fail "anomalies: want '${2}', got '${got}'"; fi
+}
+# has_anomaly <event_id> <rule>
+has_anomaly() { case ",$(anomalies "$1")," in *",$2,"*) return 0 ;; *) return 1 ;; esac; }
+notifications() { pg notifier "SELECT count(*) FROM notifications WHERE event_id = '$1'"; }

@@ -124,16 +124,15 @@ Producer and consumer spans follow the messaging semconv. The consumer continues
 | **Kafka** | Single-node broker in KRaft mode |
 | **OTel Collector (contrib)** | Receives OTLP (checkpoints, audit records, traces, metrics). Scrapes Kafka consumer lag with the `kafkametrics` receiver. |
 | **ClickHouse** | Audit store: checkpoints, audit trail, broker observer, reconciliation (§7.3) |
-| **Tempo** | Trace storage, for following one event across the queue |
 | **Prometheus** | Kafka lag, collector health, audit SLIs |
-| **Grafana** | Dashboards and alerting over ClickHouse (official ClickHouse datasource), Prometheus and Tempo |
+| **Grafana** | Dashboards and alerting over ClickHouse (official ClickHouse datasource) and Prometheus. Traces are stored in ClickHouse and shown with the datasource's trace view, so no Tempo |
 
 ### 7.2 Data flow
 
 ```
 orders ──(Kafka: order events)──▶ notifier
    │                                 │
-   └──── OTLP: checkpoints, audit records, traces ────▶ OTel Collector ──▶ ClickHouse, Tempo, Prometheus
+   └──── OTLP: checkpoints, audit records, traces ────▶ OTel Collector ──▶ ClickHouse, Prometheus
 
 ClickHouse also reads, independently of the services:
   - Kafka topics (Kafka table engine, own consumer group)  → broker_messages
@@ -232,7 +231,7 @@ The intended narrative for each real defect: **detect** it with observe-kit, **f
 
 ### 11.2 Smoke test
 
-Publishes an event with a known `event_id` and asserts within 60 s that ClickHouse shows it as `processed` at both hops, found in all three sources, with a trace in Tempo that crosses the queue.
+Publishes an event with a known `event_id` and asserts within 60 s that ClickHouse shows it as `processed` at both hops, found in all three sources, with a trace in ClickHouse that crosses the queue.
 
 ## 12. Non-functional requirements
 

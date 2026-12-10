@@ -73,7 +73,7 @@ func run(log *slog.Logger) error {
 	})
 	defer reader.Close()
 
-	fs := faults.New(notifier.FaultHandlerFail)
+	fs := faults.New(notifier.FaultHandlerFail, notifier.FaultSlow)
 	p := notifier.NewProcessor(notifier.Config{
 		Mode:          mode,
 		Store:         store,
@@ -84,7 +84,9 @@ func run(log *slog.Logger) error {
 		Tracer:        otel.Tracer(service),
 		ConsumerGroup: group,
 		RetryDelay:    100 * time.Millisecond,
-		Log:           log,
+		// Above the 30 s freshness threshold, so a slow event is reported late.
+		SlowDelay: 40 * time.Second,
+		Log:       log,
 	})
 	log.Info("consuming", "mode", mode, "group", group)
 

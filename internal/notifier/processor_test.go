@@ -53,7 +53,7 @@ func (c *recCommitter) CommitMessages(_ context.Context, msgs ...kafka.Message) 
 }
 
 func newProcessor(mode notifier.Mode, store *memStore) (*notifier.Processor, *recCommitter) {
-	return newProcessorWithFaults(mode, store, faults.New(notifier.FaultHandlerFail))
+	return newProcessorWithFaults(mode, store, faults.New(notifier.FaultHandlerFail, notifier.FaultSlow))
 }
 
 func newProcessorWithFaults(mode notifier.Mode, store *memStore, f *faults.Set) (*notifier.Processor, *recCommitter) {
@@ -68,6 +68,7 @@ func newProcessorWithFaults(mode notifier.Mode, store *memStore, f *faults.Set) 
 		Tracer:        tracenoop.NewTracerProvider().Tracer("test"),
 		ConsumerGroup: "notifier",
 		RetryDelay:    time.Millisecond,
+		SlowDelay:     30 * time.Millisecond,
 		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	return p, c
@@ -200,5 +201,26 @@ func TestSafeHandlerFaultIsRetried(t *testing.T) {
 
 	if len(store.sent) != 1 || c.commits != 1 {
 		t.Errorf("sent %v, commits %d; want the event processed once the fault clears", store.sent, c.commits)
+	}
+}
+
+func TestSlowFaultDelaysProcessing(t *testing.T) {
+	store := newStore()
+	f := faults.New(notifier.FaultHandlerFail, notifier.FaultSlow)
+	p, c := newProcessorWithFaults(notifier.ModeSafe, store, f)
+	if err := f.Set(notifier.FaultSlow, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	if err := p.Handle(context.Background(), orderMessage("e1")); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if d := time.Since(start); d < 30*time.Millisecond {
+		t.Errorf("Handle took %v, want at least the 30ms slow delay", d)
+	}
+	if len(store.sent) != 1 || c.commits != 1 {
+		t.Errorf("sent %v, commits %d; want the event processed once, late", store.sent, c.commits)
 	}
 }

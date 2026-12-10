@@ -24,6 +24,10 @@ import (
 // FaultHandlerFail makes the handler fail, as if the notification provider were down (D2 in naive mode).
 const FaultHandlerFail = "handler_fail"
 
+// FaultSlow delays each event by Config.SlowDelay before its side effect, as if
+// the notification provider were slow (the slow-consumer scenario).
+const FaultSlow = "slow"
+
 // Mode selects the delivery semantics of the consumer.
 type Mode string
 
@@ -69,7 +73,9 @@ type Config struct {
 	ConsumerGroup string
 	// RetryDelay is the first backoff delay in safe mode; it doubles up to 5 s.
 	RetryDelay time.Duration
-	Log        *slog.Logger
+	// SlowDelay is how long FaultSlow holds each event.
+	SlowDelay time.Duration
+	Log       *slog.Logger
 }
 
 // Processor handles one Kafka message at a time and owns its offset commit.
@@ -156,6 +162,13 @@ func (p *Processor) process(ctx context.Context, msg kafka.Message, pt checkpoin
 		return fmt.Errorf("invalid payload: %w", err)
 	}
 	n.EventID = pt.EventID
+	if p.Faults.Fire(FaultSlow) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(p.SlowDelay):
+		}
+	}
 	if p.Faults.Fire(FaultHandlerFail) {
 		return errHandlerFault
 	}
