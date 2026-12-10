@@ -6,7 +6,7 @@ Built on Kafka, OpenTelemetry, ClickHouse and Grafana.
 
 ![Detect, investigate, fix and verify: in naive mode a failed handler loses an event and observe-kit flags it as unrecovered_failure; one click shows its lifecycle, logs and trace; in safe mode the same fault is retried until processed and no anomaly is raised.](docs/media/walkthrough.gif)
 
-> **Status:** in design. See [`PRODUCT_SPEC.md`](./PRODUCT_SPEC.md) for scope, decisions and acceptance criteria.
+> **Status:** milestones M1 (one event, end to end) and M2 (all anomalies, SLOs and alerts) run locally: the smoke test and every fault scenario pass. Next is M3, the audit trail. See [`PRODUCT_SPEC.md`](./PRODUCT_SPEC.md) for scope, decisions and acceptance criteria.
 
 ---
 
