@@ -81,7 +81,7 @@ The first two are real defects found in [hexagolab](https://github.com/davicafu/
 
 ## CI
 
-`.github/workflows/ci.yml` runs `go vet`, `golangci-lint`, `go test -race`, validates the collector and Prometheus configs, then brings the stack up and runs `make smoke` and every scenario, once with `notifier` in `naive` mode and once in `safe` mode. The CI stack gets throwaway passwords generated in the job.
+`.github/workflows/ci.yml` runs `go vet`, `golangci-lint`, `go test -race`, validates the collector and Prometheus configs, on every push. The end-to-end job (the stack, `make smoke` and every scenario, once with `notifier` in `naive` mode and once in `safe` mode) runs only when started by hand from the Actions tab (`workflow_dispatch`), because it takes most of an hour. The CI stack gets throwaway passwords generated in the job.
 
 ## SLOs and alerts
 

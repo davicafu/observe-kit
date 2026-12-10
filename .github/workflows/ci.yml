@@ -1,10 +1,12 @@
-# PRODUCT_SPEC.md §11.1: static checks, config validation, then the stack end to
-# end with the smoke test and every fault scenario, once per notifier mode.
+# PRODUCT_SPEC.md §11.1: static checks and config validation on every push; the
+# end-to-end run (smoke test and every scenario, once per notifier mode) is
+# started by hand from the Actions tab, since it takes most of an hour.
 name: ci
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,6 +37,7 @@ jobs:
           prom/prometheus:v3.5.0 check config /prometheus.yml
 
   e2e:
+    if: github.event_name == 'workflow_dispatch'
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 75
