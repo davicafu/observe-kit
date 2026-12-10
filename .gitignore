@@ -1,0 +1,14 @@
+# Local secrets
+.env
+
+# Build output
+/bin/
+
+# Test and coverage output
+*.out
+coverage.html
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
