@@ -344,7 +344,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse"
       },
-      "description": "One row per anomaly found by the rules in audit.anomalies (PRODUCT_SPEC.md \u00a78.2). Recomputed every 30 s; the time picker does not filter it, the audit window is 72 h.",
+      "description": "One row per anomaly found by the rules in audit.anomalies (PRODUCT_SPEC.md \u00a78.2). Newest events first. Recomputed every 30 s; the time picker does not filter it, the audit window is 72 h.",
       "gridPos": {
         "x": 0,
         "y": 4,
@@ -361,7 +361,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT\n    rule,\n    severity,\n    event_id,\n    consumer_group,\n    event_type,\n    detail,\n    trace_id,\n    refreshed_at\nFROM audit.anomalies\nWHERE ('$severity' = 'all' OR severity = '$severity')\nORDER BY indexOf(['error', 'warning', 'info'], severity), rule, event_id"
+          "rawSql": "SELECT\n    event_at,\n    rule,\n    severity,\n    event_id,\n    consumer_group,\n    event_type,\n    detail,\n    trace_id\nFROM audit.anomalies\nWHERE ('$severity' = 'all' OR severity = '$severity')\nORDER BY event_at DESC, indexOf(['error', 'warning', 'info'], severity), rule"
         }
       ],
       "fieldConfig": {

@@ -4,6 +4,8 @@ A local lab for **auditing event-driven microservices**. It verifies that every 
 
 Built on Kafka, OpenTelemetry, ClickHouse and Grafana.
 
+![Detect, investigate, fix and verify: in naive mode a failed handler loses an event and observe-kit flags it as unrecovered_failure; one click shows its lifecycle, logs and trace; in safe mode the same fault is retried until processed and no anomaly is raised.](docs/media/walkthrough.gif)
+
 > **Status:** in design. See [`PRODUCT_SPEC.md`](./PRODUCT_SPEC.md) for scope, decisions and acceptance criteria.
 
 ---

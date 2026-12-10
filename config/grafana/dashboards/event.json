@@ -55,7 +55,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse"
       },
-      "description": "One row per consumer group (audit.event_lifecycle, refreshed every 30 s).",
+      "description": "One row per consumer group (audit.event_lifecycle, refreshed every 30 s). Outcomes first: consumed, processed, failed, discarded.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -72,7 +72,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT\n    consumer_group,\n    event_type,\n    in_outbox,\n    committed_at,\n    outbox_published,\n    published,\n    broker_copies,\n    consumed,\n    processed,\n    failed,\n    discarded,\n    last_processed_at,\n    refreshed_at\nFROM audit.event_lifecycle\nWHERE event_id = '$event_id'\nORDER BY consumer_group"
+          "rawSql": "SELECT\n    consumer_group,\n    consumed,\n    processed,\n    failed,\n    discarded,\n    broker_copies,\n    published,\n    in_outbox,\n    outbox_published,\n    committed_at,\n    first_processed_at,\n    event_type,\n    refreshed_at\nFROM audit.event_lifecycle\nWHERE event_id = '$event_id'\nORDER BY consumer_group"
         }
       ]
     },
@@ -105,35 +105,6 @@
       ]
     },
     {
-      "id": 3,
-      "type": "traces",
-      "title": "Trace",
-      "datasource": {
-        "type": "grafana-clickhouse-datasource",
-        "uid": "clickhouse"
-      },
-      "description": "From otel.otel_traces. Empty when the trace was sampled out or has expired.",
-      "gridPos": {
-        "x": 0,
-        "y": 6,
-        "w": 24,
-        "h": 12
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-clickhouse-datasource",
-            "uid": "clickhouse"
-          },
-          "editorType": "sql",
-          "format": 3,
-          "queryType": "traces",
-          "rawSql": "SELECT\n    TraceId AS traceID,\n    SpanId AS spanID,\n    ParentSpanId AS parentSpanID,\n    ServiceName AS serviceName,\n    SpanName AS operationName,\n    toUnixTimestamp64Nano(Timestamp) / 1000000 AS startTime,\n    Duration / 1000000 AS duration,\n    arrayMap(k -> map('key', k, 'value', SpanAttributes[k]), mapKeys(SpanAttributes)) AS tags,\n    arrayMap(k -> map('key', k, 'value', ResourceAttributes[k]), mapKeys(ResourceAttributes)) AS serviceTags,\n    if(StatusCode = 'Error', 2, 0) AS statusCode,\n    StatusMessage AS statusMessage\nFROM otel.otel_traces\nWHERE TraceId = '$trace_id'\nORDER BY startTime"
-        }
-      ]
-    },
-    {
       "id": 4,
       "type": "table",
       "title": "Checkpoints and logs",
@@ -143,9 +114,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 6,
         "w": 24,
-        "h": 10
+        "h": 8
       },
       "targets": [
         {
@@ -177,6 +148,35 @@
           }
         ]
       }
+    },
+    {
+      "id": 3,
+      "type": "traces",
+      "title": "Trace",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "From otel.otel_traces. Empty when the trace was sampled out or has expired.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 3,
+          "queryType": "traces",
+          "rawSql": "SELECT\n    TraceId AS traceID,\n    SpanId AS spanID,\n    ParentSpanId AS parentSpanID,\n    ServiceName AS serviceName,\n    SpanName AS operationName,\n    toUnixTimestamp64Nano(Timestamp) / 1000000 AS startTime,\n    Duration / 1000000 AS duration,\n    arrayMap(k -> map('key', k, 'value', SpanAttributes[k]), mapKeys(SpanAttributes)) AS tags,\n    arrayMap(k -> map('key', k, 'value', ResourceAttributes[k]), mapKeys(ResourceAttributes)) AS serviceTags,\n    if(StatusCode = 'Error', 2, 0) AS statusCode,\n    StatusMessage AS statusMessage\nFROM otel.otel_traces\nWHERE TraceId = '$trace_id'\nORDER BY startTime"
+        }
+      ]
     }
   ]
 }
