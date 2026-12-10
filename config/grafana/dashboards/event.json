@@ -100,7 +100,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT rule, severity, consumer_group, detail\nFROM audit.anomalies\nWHERE event_id = '$event_id'\nORDER BY severity = 'info', rule"
+          "rawSql": "SELECT rule, severity, consumer_group, detail\nFROM audit.anomalies\nWHERE event_id = '$event_id'\nORDER BY indexOf(['error', 'warning', 'info'], severity), rule"
         }
       ]
     },

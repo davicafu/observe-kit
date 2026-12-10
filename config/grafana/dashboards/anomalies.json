@@ -16,7 +16,7 @@
         "name": "severity",
         "label": "Severity",
         "type": "custom",
-        "query": "all,error,info",
+        "query": "all,error,warning,info",
         "current": {
           "text": "all",
           "value": "all"
@@ -51,7 +51,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT\n    rule,\n    severity,\n    event_id,\n    consumer_group,\n    event_type,\n    detail,\n    trace_id,\n    refreshed_at\nFROM audit.anomalies\nWHERE ('$severity' = 'all' OR severity = '$severity')\nORDER BY severity = 'info', rule, event_id"
+          "rawSql": "SELECT\n    rule,\n    severity,\n    event_id,\n    consumer_group,\n    event_type,\n    detail,\n    trace_id,\n    refreshed_at\nFROM audit.anomalies\nWHERE ('$severity' = 'all' OR severity = '$severity')\nORDER BY indexOf(['error', 'warning', 'info'], severity), rule, event_id"
         }
       ],
       "fieldConfig": {
@@ -82,6 +82,10 @@
                       "info": {
                         "color": "blue",
                         "index": 1
+                      },
+                      "warning": {
+                        "color": "orange",
+                        "index": 2
                       }
                     }
                   }

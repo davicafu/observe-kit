@@ -38,12 +38,15 @@ CREATE TABLE IF NOT EXISTS audit.broker_messages
     event_type  LowCardinality(String),
     producer    LowCardinality(String),
     trace_id    String,
+    msg_key     String,
     broker_ts   DateTime,
     ingested_at DateTime64(3) DEFAULT now64(3)
 )
 ENGINE = ReplacingMergeTree
 ORDER BY (topic, partition, offset)
 TTL broker_ts + INTERVAL 3 DAY;
+-- Added in M2; tables created by M1 get it here.
+ALTER TABLE audit.broker_messages ADD COLUMN IF NOT EXISTS msg_key String AFTER trace_id;
 
 DROP VIEW IF EXISTS audit.kafka_order_events_mv;
 CREATE MATERIALIZED VIEW audit.kafka_order_events_mv TO audit.broker_messages AS
@@ -56,40 +59,70 @@ SELECT
     _headers.value[indexOf(_headers.name, 'producer')] AS producer,
     -- traceparent is 00-<trace id>-<span id>-<flags>
     substring(_headers.value[indexOf(_headers.name, 'traceparent')], 4, 32) AS trace_id,
+    _key AS msg_key,
     _timestamp AS broker_ts
 FROM audit.kafka_order_events;
 
 -- Source 3: the checkpoints, in otel.otel_logs (written by the collector).
 
--- Lifecycle: one row per (event_id, consumer group). An event no consumer has
--- touched yet has one row with an empty consumer_group. Producer-side columns
--- repeat on every row of the event.
-CREATE TABLE IF NOT EXISTS audit.event_lifecycle
+-- Rule settings (§8.2: "Grace windows and thresholds are configuration, not
+-- code"). Defaults are inserted once; change a value with
+--   INSERT INTO audit.settings VALUES ('freshness_seconds', 45, now())
+-- and the next refresh and the anomalies view pick it up.
+CREATE TABLE IF NOT EXISTS audit.settings
 (
-    event_id          String,
-    consumer_group    LowCardinality(String),
-    event_type        LowCardinality(String),
-    trace_id          String,
-    in_outbox         UInt8,
-    committed_at      DateTime64(6, 'UTC'),
-    outbox_published  UInt8,
-    published         UInt32,
-    broker_copies     UInt32,
-    consumed          UInt32,
-    processed         UInt32,
-    failed            UInt32,
-    discarded         UInt32,
-    last_failed_at    DateTime64(9),
-    last_processed_at DateTime64(9),
-    refreshed_at      DateTime
+    name       String,
+    value      UInt32,
+    updated_at DateTime DEFAULT now()
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY name;
+
+INSERT INTO audit.settings (name, value)
+SELECT name, value
+FROM values('name String, value UInt32',
+    ('grace_seconds', 60),      -- in-flight events are not judged before this
+    ('freshness_seconds', 30))  -- late: processed more than this after committed (§9)
+WHERE name NOT IN (SELECT name FROM audit.settings);
+
+-- Lifecycle: one row per (event_id, consumer group) for every consumer group
+-- seen in the window, so an event a group never touched still has its row.
+-- Before any consumer exists, events have one row with an empty group.
+-- Producer-side columns repeat on every row of the event. The table is derived
+-- and fully replaced on every refresh, so it is recreated on every apply.
+DROP VIEW IF EXISTS audit.event_lifecycle_mv;
+DROP TABLE IF EXISTS audit.event_lifecycle;
+CREATE TABLE audit.event_lifecycle
+(
+    event_id           String,
+    consumer_group     LowCardinality(String),
+    event_type         LowCardinality(String),
+    trace_id           String,
+    in_outbox          UInt8,
+    committed_at       DateTime64(6, 'UTC'),
+    outbox_published   UInt8,
+    published          UInt32,
+    broker_copies      UInt32,
+    msg_key            String,
+    partition          UInt32,
+    first_offset       UInt64,
+    first_broker_ts    DateTime,
+    consumed           UInt32,
+    processed          UInt32,
+    failed             UInt32,
+    discarded          UInt32,
+    first_processed_at DateTime64(9),
+    last_processed_at  DateTime64(9),
+    last_failed_at     DateTime64(9),
+    -- The group consumed a later offset of this partition: it moved past the event.
+    group_passed       UInt8,
+    refreshed_at       DateTime
 )
 ENGINE = MergeTree
 ORDER BY (event_id, consumer_group);
 
--- Each refresh replaces the whole table atomically. The window matches the
--- otel_logs and broker_messages TTL (72 h).
+-- The window matches the otel_logs and broker_messages TTL (72 h).
 -- shortcut: recomputes the full window every refresh; make it incremental when volume grows.
-DROP VIEW IF EXISTS audit.event_lifecycle_mv;
 CREATE MATERIALIZED VIEW audit.event_lifecycle_mv
 REFRESH EVERY 30 SECOND
 TO audit.event_lifecycle
@@ -101,6 +134,8 @@ WITH
             LogAttributes['messaging.message.id'] AS event_id,
             LogAttributes['messaging.consumer.group.name'] AS consumer_group,
             LogAttributes['event_type'] AS event_type,
+            toUInt32OrZero(LogAttributes['messaging.destination.partition.id']) AS partition,
+            toUInt64OrZero(LogAttributes['messaging.kafka.offset']) AS offset,
             TraceId AS trace_id,
             EventName AS name,
             Timestamp AS ts
@@ -128,15 +163,37 @@ WITH
             countIf(name = 'audit.event.processed') AS processed,
             countIf(name = 'audit.event.failed') AS failed,
             countIf(name = 'audit.event.discarded') AS discarded,
-            maxIf(ts, name = 'audit.event.failed') AS last_failed_at,
-            maxIf(ts, name = 'audit.event.processed') AS last_processed_at
+            minIf(ts, name = 'audit.event.processed') AS first_processed_at,
+            maxIf(ts, name = 'audit.event.processed') AS last_processed_at,
+            maxIf(ts, name = 'audit.event.failed') AS last_failed_at
         FROM checkpoints
         WHERE consumer_group != ''
         GROUP BY event_id, consumer_group
     ),
+    groups AS
+    (
+        SELECT arrayJoin(if(empty(gs), [''], gs)) AS consumer_group
+        FROM (SELECT groupUniqArray(consumer_group) AS gs FROM checkpoints WHERE consumer_group != '')
+    ),
+    -- How far each group has read each partition, and since when it reads it.
+    positions AS
+    (
+        SELECT consumer_group, partition, max(offset) AS max_offset, min(ts) AS first_seen
+        FROM checkpoints
+        WHERE name = 'audit.event.consumed'
+        GROUP BY consumer_group, partition
+    ),
     broker AS
     (
-        SELECT event_id, any(event_type) AS event_type, any(trace_id) AS trace_id, count() AS broker_copies
+        SELECT
+            event_id,
+            any(event_type) AS event_type,
+            any(trace_id) AS trace_id,
+            count() AS broker_copies,
+            any(msg_key) AS msg_key,
+            argMin(partition, offset) AS partition,
+            min(offset) AS first_offset,
+            min(broker_ts) AS first_broker_ts
         FROM audit.broker_messages FINAL
         WHERE event_id != ''
         GROUP BY event_id
@@ -162,14 +219,18 @@ WITH
             o.committed_at AS committed_at,
             o.outbox_published AS outbox_published,
             p.published AS published,
-            b.broker_copies AS broker_copies
+            b.broker_copies AS broker_copies,
+            b.msg_key AS msg_key,
+            b.partition AS partition,
+            b.first_offset AS first_offset,
+            b.first_broker_ts AS first_broker_ts
         FROM outbox AS o
         FULL OUTER JOIN producer AS p USING (event_id)
         FULL OUTER JOIN broker AS b USING (event_id)
     )
 SELECT
     e.event_id AS event_id,
-    c.consumer_group AS consumer_group,
+    g.consumer_group AS consumer_group,
     e.event_type AS event_type,
     e.trace_id AS trace_id,
     e.in_outbox AS in_outbox,
@@ -177,26 +238,82 @@ SELECT
     e.outbox_published AS outbox_published,
     e.published AS published,
     e.broker_copies AS broker_copies,
+    e.msg_key AS msg_key,
+    e.partition AS partition,
+    e.first_offset AS first_offset,
+    e.first_broker_ts AS first_broker_ts,
     c.consumed AS consumed,
     c.processed AS processed,
     c.failed AS failed,
     c.discarded AS discarded,
-    c.last_failed_at AS last_failed_at,
+    c.first_processed_at AS first_processed_at,
     c.last_processed_at AS last_processed_at,
+    c.last_failed_at AS last_failed_at,
+    e.broker_copies > 0 AND pos.max_offset > e.first_offset AND e.first_broker_ts >= pos.first_seen AS group_passed,
     now() AS refreshed_at
 FROM events AS e
-LEFT JOIN consumer AS c USING (event_id);
+CROSS JOIN groups AS g
+LEFT JOIN consumer AS c ON c.event_id = e.event_id AND c.consumer_group = g.consumer_group
+LEFT JOIN positions AS pos ON pos.consumer_group = g.consumer_group AND pos.partition = e.partition
+SETTINGS join_use_nulls = 0;
 
--- Anomaly rules (PRODUCT_SPEC.md §8.2). M1 implements three of them.
--- shortcut: the 60 s grace window is a literal; move it to a settings table when rules get tunable (M2).
+-- Anomaly rules (PRODUCT_SPEC.md §8.2). Severity: error (data lost or
+-- processed twice), warning (needs attention, nothing lost yet), info (expected
+-- under at-least-once delivery).
 CREATE OR REPLACE VIEW audit.anomalies AS
+WITH
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'grace_seconds') AS grace,
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'freshness_seconds') AS freshness,
+    -- The broker source starts when the observer group first read the topic;
+    -- older outbox rows cannot be checked against it.
+    (SELECT min(broker_ts) FROM audit.broker_messages) AS broker_since
 SELECT event_id, consumer_group, event_type, trace_id,
-       'duplicate_publish' AS rule, 'info' AS severity,
-       format('{} broker copies', toString(broker_copies)) AS detail,
+       'stuck_in_outbox' AS rule, 'error' AS severity,
+       format('committed {} s ago, not published', toString(dateDiff('second', committed_at, refreshed_at))) AS detail,
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE in_outbox = 1 AND outbox_published = 0 AND broker_copies = 0
+  AND committed_at < refreshed_at - toIntervalSecond(grace)
+LIMIT 1 BY event_id
+UNION ALL
+SELECT event_id, consumer_group, event_type, trace_id,
+       'lost_before_broker', 'error',
+       'marked as published in the outbox, absent from the broker',
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE in_outbox = 1 AND outbox_published = 1 AND broker_copies = 0
+  AND committed_at >= broker_since
+  AND committed_at < refreshed_at - toIntervalSecond(grace)
+LIMIT 1 BY event_id
+UNION ALL
+SELECT event_id, consumer_group, event_type, trace_id,
+       'duplicate_publish', 'info',
+       format('{} broker copies', toString(broker_copies)),
        refreshed_at
 FROM audit.event_lifecycle
 WHERE broker_copies > 1
 LIMIT 1 BY event_id
+UNION ALL
+-- The group read past the event but left no outcome for it: it was skipped or
+-- the consumer died mid-processing after committing.
+SELECT event_id, consumer_group, event_type, trace_id,
+       'lost_in_consumer', 'error',
+       format('{} moved past offset {} of partition {}', consumer_group, toString(first_offset), toString(partition)),
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE group_passed AND processed = 0 AND failed = 0 AND discarded = 0
+  AND first_broker_ts < refreshed_at - toIntervalSecond(grace)
+UNION ALL
+-- The consumer failed and stopped trying: no processed, no discard, and no new
+-- failure within the grace window. A consumer still retrying keeps emitting
+-- failed and is reported as late instead.
+SELECT event_id, consumer_group, event_type, trace_id,
+       'unrecovered_failure', 'error',
+       format('{} failed, last at {}', toString(failed), toString(last_failed_at)),
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE failed > 0 AND processed = 0 AND discarded = 0
+  AND last_failed_at < refreshed_at - toIntervalSecond(grace)
 UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'duplicate_processing', 'error',
@@ -205,16 +322,50 @@ SELECT event_id, consumer_group, event_type, trace_id,
 FROM audit.event_lifecycle
 WHERE processed > 1
 UNION ALL
--- The consumer failed and stopped trying: no processed, no discard, and no new
--- failure within the grace window. A consumer still retrying (safe mode) keeps
--- emitting failed and is not reported here; that case is `late` (M2).
+-- Processed after the freshness threshold, or still being retried past it.
 SELECT event_id, consumer_group, event_type, trace_id,
-       'unrecovered_failure', 'error',
-       format('{} failed, last at {}', toString(failed), toString(last_failed_at)),
+       'late', 'warning',
+       if(processed > 0,
+          format('processed {} s after commit', toString(dateDiff('second', committed_at, first_processed_at))),
+          format('still failing {} s after commit', toString(dateDiff('second', committed_at, refreshed_at)))),
        refreshed_at
 FROM audit.event_lifecycle
-WHERE failed > 0 AND processed = 0 AND discarded = 0
-  AND last_failed_at < refreshed_at - INTERVAL 60 SECOND;
+WHERE in_outbox = 1
+  AND ((processed > 0 AND first_processed_at > committed_at + toIntervalSecond(freshness))
+    OR (processed = 0 AND discarded = 0 AND failed > 0
+        AND last_failed_at >= refreshed_at - toIntervalSecond(grace)
+        AND committed_at < refreshed_at - toIntervalSecond(freshness)))
+UNION ALL
+-- For one key and group, an event processed before an earlier offset.
+SELECT event_id, consumer_group, event_type, trace_id,
+       'out_of_order', 'warning',
+       format('offset {} processed before offset {} (key {})', toString(first_offset), toString(prev_offset), msg_key),
+       refreshed_at
+FROM
+(
+    SELECT *, max(first_offset) OVER (PARTITION BY consumer_group, msg_key ORDER BY first_processed_at
+                                      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_offset
+    FROM audit.event_lifecycle
+    WHERE processed > 0 AND msg_key != ''
+)
+WHERE prev_offset > first_offset
+UNION ALL
+SELECT event_id, consumer_group, event_type, trace_id,
+       'discarded', 'warning',
+       format('discarded by {}', consumer_group),
+       refreshed_at
+FROM audit.event_lifecycle
+WHERE discarded > 0
+UNION ALL
+-- A broker message with no event_id cannot be reconciled; it is identified by
+-- its broker position instead (the subquery keeps the alias from shadowing
+-- the event_id column in the filter).
+SELECT format('{}/{}/{}', topic, toString(partition), toString(offset)) AS event_id,
+       '' AS consumer_group, event_type, trace_id,
+       'unidentified', 'error',
+       format('no event_id header (producer "{}")', producer),
+       now()
+FROM (SELECT * FROM audit.broker_messages FINAL WHERE event_id = '' AND broker_ts > now() - INTERVAL 3 DAY);
 
 -- Read-only user for Grafana. It gets the tables the dashboards read, never the
 -- Kafka engine table: a SELECT there would consume messages.
@@ -223,5 +374,6 @@ ALTER USER grafana IDENTIFIED WITH sha256_password BY '__CLICKHOUSE_READER_PASSW
 GRANT SELECT ON audit.anomalies TO grafana;
 GRANT SELECT ON audit.event_lifecycle TO grafana;
 GRANT SELECT ON audit.broker_messages TO grafana;
+GRANT SELECT ON audit.settings TO grafana;
 GRANT SELECT ON otel.otel_logs TO grafana;
 GRANT SELECT ON otel.otel_traces TO grafana;
