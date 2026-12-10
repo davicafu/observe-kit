@@ -27,8 +27,8 @@ It is a lab and a reference, not a product. The point is to make delivery guaran
 ## Architecture
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img src="docs/diagrams/architecture-light.svg" alt="Architecture: a client places an order in orders, which writes the order and an outbox row to Postgres and publishes the event to Kafka; notifier consumes it and writes a notification. Both services send checkpoints, logs and traces over OTLP to the OTel Collector, which stores them in ClickHouse and exposes span metrics that Prometheus scrapes. ClickHouse also reads the outbox read-only and the topic with an observer consumer group. Grafana queries ClickHouse and Prometheus; an engineer follows its alerts.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.png">
+  <img src="docs/diagrams/architecture-light.png" alt="Architecture: a client places an order in orders, which writes the order and an outbox row to Postgres and publishes the event to Kafka; notifier consumes it and writes a notification. Both services send checkpoints, logs and traces over OTLP to the OTel Collector, which stores them in ClickHouse and exposes span metrics that Prometheus scrapes. ClickHouse also reads the outbox read-only and the topic with an observer consumer group. Grafana queries ClickHouse and Prometheus; an engineer follows its alerts.">
 </picture>
 
 The interactive version, with the source behind each component, is [`docs/diagrams/architecture.html`](docs/diagrams/architecture.html) (open it locally). It is generated with [Archify](https://github.com/tt-a1i/archify) from [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json).
