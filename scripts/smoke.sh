@@ -42,5 +42,8 @@ check "grafana user cannot read the Kafka engine table" output_has \
 check "grafana datasource is working" output_has \
 	"$(docker compose exec -T grafana sh -c 'wget -qO- --header "Authorization: Basic $(printf admin:%s "$GF_SECURITY_ADMIN_PASSWORD" | base64)" http://127.0.0.1:3000/api/datasources/uid/clickhouse/health' 2>&1 || true)" '"status":"OK"'
 check "anomalies dashboard is provisioned" curl -sf -o /dev/null localhost:3000/api/dashboards/uid/observe-kit-anomalies
+check "event dashboard is provisioned" curl -sf -o /dev/null localhost:3000/api/dashboards/uid/observe-kit-event
+check "three alert rules evaluate without errors" eq "$(docker compose exec -T grafana sh -c 'wget -qO- --header "Authorization: Basic $(printf admin:%s "$GF_SECURITY_ADMIN_PASSWORD" | base64)" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules' </dev/null |
+	grep -o '"health":"[a-z]*"' | sort | uniq -c | tr -s ' ')" ' 3 "health":"ok"'
 
 echo "smoke passed"

@@ -59,7 +59,7 @@ make smoke               # end-to-end check, about 2 min
 
 - Anomalies dashboard: http://localhost:3000/d/observe-kit-anomalies (anonymous viewer). Click an `event_id` to open its lifecycle, trace and logs.
 - Grafana does not pick up a new or changed dashboard file by itself: run `docker compose restart grafana`.
-- Rule thresholds live in `audit.settings` (`grace_seconds`, `freshness_seconds`); insert a new row to change one.
+- Rule thresholds live in `audit.settings` (`grace_seconds`, `freshness_seconds`); change one with `./scripts/settings.sh <name> <value>`.
 - `orders` API: `POST http://localhost:18080/orders` with `{"customer_id": "c1", "amount_cents": 500}`.
 - `notifier` runs in `naive` mode by default. Switch with `NOTIFIER_MODE=safe docker compose up -d notifier`; the scenarios read the running mode and check the matching expectation.
 - On a laptop, keep the machine awake during long runs (`caffeinate -i make smoke` on macOS): a sleeping host freezes the VM and the checks time out.
@@ -77,6 +77,20 @@ Each scenario reproduces a real delivery defect, and the lab must detect it. Eac
 | `make scenario-broker-down` | Kafka stops until the event is reported | `stuck_in_outbox`, then `late` only: delivered, no loss | same |
 
 The first two are real defects found in [hexagolab](https://github.com/davicafu/hexagolab). The lab's two reference services (`orders`, `notifier`) reproduce them in a `naive` mode and fix them in a `safe` mode, so the walkthrough is: detect, fix, and show the anomaly disappear. Auditing hexagolab itself comes later.
+
+## SLOs and alerts
+
+| SLI | Objective | Alert |
+|---|---|---|
+| Completeness: events processed or discarded / events committed | 99.9 % | `Completeness SLO burn` |
+| Freshness: events processed within 30 s of commit | 99 % | `Freshness SLO burn` |
+
+- Both are computed per consumer group in `audit.slo`, leaving out events still inside the grace window. The anomalies dashboard shows them over 24 h, plus the burn rate.
+- A burn alert fires when the error budget burns more than 14.4 times too fast in both windows (1 h and 5 min). `Delivery anomalies` fires once per rule with an `error` or `warning` anomaly in the last hour.
+- Each alert links its runbook in [`docs/runbooks/`](docs/runbooks/).
+- **Demo mode**: `make slo-demo` shortens the windows to 10 min / 3 min so alerts fire within minutes of a scenario; the dashboard shows "DEMO MODE" while it is on. `make slo-normal` restores the defaults.
+- Thresholds and objectives are rows in `audit.settings`; change one with `./scripts/settings.sh <name> <value>`.
+- Alerts are visible in Grafana (Alerting → Alert rules). No contact point is configured, so nothing is sent.
 
 ## Auditing your own service
 

@@ -1,4 +1,4 @@
-.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-reset
+.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-reset slo-demo slo-normal
 
 COMPOSE := docker compose
 
@@ -61,3 +61,11 @@ scenario-broker-down:
 ## scenario-reset: turn every fault off and make sure Kafka runs
 scenario-reset:
 	./scripts/scenario.sh reset
+
+## slo-demo: DEMO MODE, short burn-rate windows (10 min / 3 min) so SLO alerts fire within minutes
+slo-demo:
+	./scripts/settings.sh slo_long_window_seconds 600 slo_short_window_seconds 180
+
+## slo-normal: default burn-rate windows (1 h / 5 min)
+slo-normal:
+	./scripts/settings.sh slo_long_window_seconds 3600 slo_short_window_seconds 300

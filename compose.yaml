@@ -210,6 +210,7 @@ services:
       # Mount the subdirectories, not provisioning/: the image ships the others.
       - ./config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./config/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
       - ./config/grafana/dashboards:/etc/grafana/dashboards:ro
       # Keeps installed plugins across restarts; without it every start downloads them again.
       - grafana-data:/var/lib/grafana

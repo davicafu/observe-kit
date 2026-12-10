@@ -1,0 +1,198 @@
+# Alert rules over the audit store (PRODUCT_SPEC.md §9). Thresholds and windows
+# come from audit.settings; each rule links its runbook.
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "observe-kit",
+      "folder": "observe-kit",
+      "interval": "1m",
+      "rules": [
+        {
+          "uid": "observe-kit-anomalies",
+          "title": "Delivery anomalies",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "clickhouse",
+              "model": {
+                "refId": "A",
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": "-- Error and warning anomalies of events from the last long window; one alert per rule.\nSELECT rule, severity, toFloat64(count()) AS anomalies\nFROM audit.anomalies\nWHERE severity != 'info'\n  AND event_at > now() - toIntervalSecond((SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'slo_long_window_seconds'))\nGROUP BY rule, severity"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "reduce",
+                "expression": "A",
+                "reducer": "last"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "B",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "service": "observe-kit"
+          },
+          "annotations": {
+            "summary": "{{ $values.B.Value }} event(s) with anomaly {{ $labels.rule }}",
+            "runbook_url": "https://github.com/davicafu/observe-kit/blob/main/docs/runbooks/delivery-anomalies.md"
+          }
+        },
+        {
+          "uid": "observe-kit-completeness-burn",
+          "title": "Completeness SLO burn",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "clickhouse",
+              "model": {
+                "refId": "A",
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": "-- Multi-window burn rate: both windows must burn, so a short spike that is\n-- already over, or an old problem, does not page. An empty window is NULL\n-- (no events), which least() would skip, so it counts as 0.\nSELECT consumer_group,\n       toFloat64(least(coalesce(maxIf(completeness_burn, window = 'long'), 0), coalesce(maxIf(completeness_burn, window = 'short'), 0))) AS burn\nFROM audit.slo\nGROUP BY consumer_group"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "reduce",
+                "expression": "A",
+                "reducer": "last"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "B",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        14.4
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "service": "observe-kit"
+          },
+          "annotations": {
+            "summary": "{{ $labels.consumer_group }} is losing events: completeness error budget burning {{ printf \"%.0f\" $values.B.Value }}x",
+            "runbook_url": "https://github.com/davicafu/observe-kit/blob/main/docs/runbooks/completeness-burn.md"
+          }
+        },
+        {
+          "uid": "observe-kit-freshness-burn",
+          "title": "Freshness SLO burn",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "clickhouse",
+              "model": {
+                "refId": "A",
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": "-- Multi-window burn rate: both windows must burn, so a short spike that is\n-- already over, or an old problem, does not page. An empty window is NULL\n-- (no events), which least() would skip, so it counts as 0.\nSELECT consumer_group,\n       toFloat64(least(coalesce(maxIf(freshness_burn, window = 'long'), 0), coalesce(maxIf(freshness_burn, window = 'short'), 0))) AS burn\nFROM audit.slo\nGROUP BY consumer_group"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "reduce",
+                "expression": "A",
+                "reducer": "last"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "B",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        14.4
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "service": "observe-kit"
+          },
+          "annotations": {
+            "summary": "{{ $labels.consumer_group }} is processing events late: freshness error budget burning {{ printf \"%.0f\" $values.B.Value }}x",
+            "runbook_url": "https://github.com/davicafu/observe-kit/blob/main/docs/runbooks/freshness-burn.md"
+          }
+        }
+      ]
+    }
+  ]
+}

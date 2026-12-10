@@ -81,8 +81,13 @@ ORDER BY name;
 INSERT INTO audit.settings (name, value)
 SELECT name, value
 FROM values('name String, value UInt32',
-    ('grace_seconds', 60),      -- in-flight events are not judged before this
-    ('freshness_seconds', 30))  -- late: processed more than this after committed (§9)
+    ('grace_seconds', 60),                     -- in-flight events are not judged before this
+    ('freshness_seconds', 30),                 -- late: processed more than this after committed (§9)
+    ('completeness_objective_permille', 999),  -- §9: 99.9 %
+    ('freshness_objective_permille', 990),     -- §9: 99 %
+    -- Burn-rate alert windows; `make slo-demo` shortens them, `make slo-normal` restores these.
+    ('slo_long_window_seconds', 3600),
+    ('slo_short_window_seconds', 300))
 WHERE name NOT IN (SELECT name FROM audit.settings);
 
 -- Lifecycle: one row per (event_id, consumer group) for every consumer group
@@ -128,9 +133,11 @@ REFRESH EVERY 30 SECOND
 TO audit.event_lifecycle
 AS
 WITH
+    -- DISTINCT: the collector exports at least once, so a retried batch stores
+    -- identical rows twice. Two real checkpoints never share a nanosecond timestamp.
     checkpoints AS
     (
-        SELECT
+        SELECT DISTINCT
             LogAttributes['messaging.message.id'] AS event_id,
             LogAttributes['messaging.consumer.group.name'] AS consumer_group,
             LogAttributes['event_type'] AS event_type,
@@ -270,6 +277,7 @@ WITH
 SELECT event_id, consumer_group, event_type, trace_id,
        'stuck_in_outbox' AS rule, 'error' AS severity,
        format('committed {} s ago, not published', toString(dateDiff('second', committed_at, refreshed_at))) AS detail,
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 -- No sign of publication from any source: the producer's published checkpoint
@@ -281,6 +289,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'lost_before_broker', 'error',
        'marked as published in the outbox, absent from the broker',
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE in_outbox = 1 AND outbox_published = 1 AND broker_copies = 0
@@ -291,6 +300,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'duplicate_publish', 'info',
        format('{} broker copies', toString(broker_copies)),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE broker_copies > 1
@@ -301,6 +311,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'lost_in_consumer', 'error',
        format('{} moved past offset {} of partition {}', consumer_group, toString(first_offset), toString(partition)),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE group_passed AND processed = 0 AND failed = 0 AND discarded = 0
@@ -312,6 +323,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'unrecovered_failure', 'error',
        format('{} failed, last at {}', toString(failed), toString(last_failed_at)),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE failed > 0 AND processed = 0 AND discarded = 0
@@ -320,6 +332,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'duplicate_processing', 'error',
        format('processed {} times by {}', toString(processed), consumer_group),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE processed > 1
@@ -330,6 +343,7 @@ SELECT event_id, consumer_group, event_type, trace_id,
        if(processed > 0,
           format('processed {} s after commit', toString(dateDiff('second', committed_at, first_processed_at))),
           format('still failing {} s after commit', toString(dateDiff('second', committed_at, refreshed_at)))),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE in_outbox = 1
@@ -342,6 +356,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'out_of_order', 'warning',
        format('offset {} processed before offset {} (key {})', toString(first_offset), toString(prev_offset), msg_key),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM
 (
@@ -355,6 +370,7 @@ UNION ALL
 SELECT event_id, consumer_group, event_type, trace_id,
        'discarded', 'warning',
        format('discarded by {}', consumer_group),
+       toDateTime(if(in_outbox = 1, committed_at, first_broker_ts)) AS event_at,
        refreshed_at
 FROM audit.event_lifecycle
 WHERE discarded > 0
@@ -366,8 +382,47 @@ SELECT format('{}/{}/{}', topic, toString(partition), toString(offset)) AS event
        '' AS consumer_group, event_type, trace_id,
        'unidentified', 'error',
        format('no event_id header (producer "{}")', producer),
+       broker_ts,
        now()
 FROM (SELECT * FROM audit.broker_messages FINAL WHERE event_id = '' AND broker_ts > now() - INTERVAL 3 DAY);
+
+
+-- Audit SLIs (PRODUCT_SPEC.md §9) per consumer group and window, leaving out
+-- events still inside the grace window. Windows: `long` and `short` (the
+-- burn-rate alert pair, from audit.settings) and `24h` for the dashboard.
+-- Burn rate = error rate / error budget: 1 spends the budget exactly over the
+-- SLO period; 14.4 spends a 30-day budget in about 2 days.
+CREATE OR REPLACE VIEW audit.slo AS
+WITH
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'grace_seconds') AS grace,
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'freshness_seconds') AS freshness_threshold,
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'completeness_objective_permille') / 1000 AS completeness_objective,
+    (SELECT argMax(value, updated_at) FROM audit.settings WHERE name = 'freshness_objective_permille') / 1000 AS freshness_objective
+SELECT
+    l.consumer_group AS consumer_group,
+    w.window AS window,
+    w.seconds AS window_seconds,
+    count() AS events,
+    countIf(l.processed > 0 OR l.discarded > 0) / events AS completeness,
+    countIf(l.processed > 0 AND l.first_processed_at <= l.committed_at + toIntervalSecond(freshness_threshold)) / events AS freshness,
+    completeness_objective,
+    freshness_objective,
+    (1 - completeness) / (1 - completeness_objective) AS completeness_burn,
+    (1 - freshness) / (1 - freshness_objective) AS freshness_burn
+FROM audit.event_lifecycle AS l
+CROSS JOIN
+(
+    SELECT replaceRegexpOne(name, '^slo_(.*)_window_seconds$', '\1') AS window, argMax(value, updated_at) AS seconds
+    FROM audit.settings
+    WHERE name IN ('slo_long_window_seconds', 'slo_short_window_seconds')
+    GROUP BY name
+    UNION ALL
+    SELECT '24h', 86400
+) AS w
+WHERE l.in_outbox = 1 AND l.consumer_group != ''
+  AND l.committed_at > now() - toIntervalSecond(w.seconds)
+  AND l.committed_at < l.refreshed_at - toIntervalSecond(grace)
+GROUP BY consumer_group, window, window_seconds;
 
 -- Read-only user for Grafana. It gets the tables the dashboards read, never the
 -- Kafka engine table: a SELECT there would consume messages.
@@ -377,5 +432,6 @@ GRANT SELECT ON audit.anomalies TO grafana;
 GRANT SELECT ON audit.event_lifecycle TO grafana;
 GRANT SELECT ON audit.broker_messages TO grafana;
 GRANT SELECT ON audit.settings TO grafana;
+GRANT SELECT ON audit.slo TO grafana;
 GRANT SELECT ON otel.otel_logs TO grafana;
 GRANT SELECT ON otel.otel_traces TO grafana;
