@@ -28,6 +28,9 @@ services:
       # Passing any KAFKA_* server setting disables the image's default config,
       # so the full single-node KRaft configuration is declared here.
       KAFKA_NODE_ID: 1
+      # Without it the broker writes to /tmp/kafka-logs and a recreated
+      # container loses every topic, message and committed offset.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
