@@ -87,6 +87,7 @@ The first two are real defects found in [hexagolab](https://github.com/davicafu/
 
 - Both are computed per consumer group in `audit.slo`, leaving out events still inside the grace window. The anomalies dashboard shows them over 24 h, plus the burn rate.
 - A burn alert fires when the error budget burns more than 14.4 times too fast in both windows (1 h and 5 min). `Delivery anomalies` fires once per rule with an `error` or `warning` anomaly in the last hour.
+- `Broker observer stalled` fires when ClickHouse has stopped reading the topic for 3 minutes. Broker-side reconciliation is blind then, and new events look `lost_before_broker`. `make observer-reset` recreates the consumer.
 - Each alert links its runbook in [`docs/runbooks/`](docs/runbooks/).
 - **Demo mode**: `make slo-demo` shortens the windows to 10 min / 3 min so alerts fire within minutes of a scenario; the dashboard shows "DEMO MODE" while it is on. `make slo-normal` restores the defaults.
 - Thresholds and objectives are rows in `audit.settings`; change one with `./scripts/settings.sh <name> <value>`.

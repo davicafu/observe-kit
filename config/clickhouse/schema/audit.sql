@@ -450,3 +450,8 @@ GRANT SELECT ON audit.settings TO grafana;
 GRANT SELECT ON audit.slo TO grafana;
 GRANT SELECT ON otel.otel_logs TO grafana;
 GRANT SELECT ON otel.otel_traces TO grafana;
+-- For the "Broker observer stalled" alert: is the Kafka engine consuming?
+-- system.kafka_consumers only lists tables the user can see; SHOW TABLES makes
+-- the Kafka engine table visible without granting SELECT on it.
+GRANT SHOW TABLES ON audit.kafka_order_events TO grafana;
+GRANT SELECT(database, table, `assignments.partition_id`, last_poll_time) ON system.kafka_consumers TO grafana;

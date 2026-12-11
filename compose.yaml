@@ -43,6 +43,12 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: 24
+      # A few seconds without CPU on a small VM made the controller fence its own
+      # broker (default 9 s). A fenced broker answers Metadata with no brokers,
+      # and librdkafka (ClickHouse's Kafka engine) then drops it and never
+      # reconnects: confluentinc/librdkafka#5301. On one node fencing protects
+      # nothing, so the timeout is long enough to ride out a VM stall.
+      KAFKA_BROKER_SESSION_TIMEOUT_MS: 60000
       KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
     volumes:
       - kafka-data:/var/lib/kafka/data

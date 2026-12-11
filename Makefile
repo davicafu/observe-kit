@@ -1,4 +1,4 @@
-.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-telemetry-loss scenario-reset slo-demo slo-normal
+.PHONY: build up down ps logs test smoke scenario-mark-fails scenario-handler-fails scenario-slow-consumer scenario-poison scenario-broker-down scenario-telemetry-loss scenario-reset observer-reset slo-demo slo-normal
 
 COMPOSE := docker compose
 
@@ -65,6 +65,10 @@ scenario-telemetry-loss:
 ## scenario-reset: turn every fault off and make sure Kafka runs
 scenario-reset:
 	./scripts/scenario.sh reset
+
+## observer-reset: recreate ClickHouse's Kafka consumer when "Broker observer stalled" fires
+observer-reset:
+	bash -c '. scripts/lib.sh; ch "DETACH TABLE audit.kafka_order_events"; ch "ATTACH TABLE audit.kafka_order_events"'
 
 ## slo-demo: DEMO MODE, short burn-rate windows (10 min / 3 min) so SLO alerts fire within minutes
 slo-demo:

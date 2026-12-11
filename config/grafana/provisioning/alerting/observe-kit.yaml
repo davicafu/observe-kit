@@ -191,6 +191,67 @@
             "summary": "{{ $labels.consumer_group }} is processing events late: freshness error budget burning {{ printf \"%.0f\" $values.B.Value }}x",
             "runbook_url": "https://github.com/davicafu/observe-kit/blob/main/docs/runbooks/freshness-burn.md"
           }
+        },
+        {
+          "uid": "observe-kit-observer-stalled",
+          "title": "Broker observer stalled",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "clickhouse",
+              "model": {
+                "refId": "A",
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": "-- Kafka engine consumers that hold partitions and polled in the last minute.\n-- None means broker copies stop arriving and every event looks lost_before_broker.\nSELECT toFloat64(countIf(length(assignments.partition_id) > 0 AND last_poll_time > now() - INTERVAL 1 MINUTE)) AS consuming\nFROM system.kafka_consumers\nWHERE database = 'audit' AND table = 'kafka_order_events'"
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "reduce",
+                "expression": "A",
+                "reducer": "last"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "B",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "lt",
+                      "params": [
+                        1
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "Alerting",
+          "execErrState": "Error",
+          "for": "3m",
+          "labels": {
+            "service": "observe-kit"
+          },
+          "annotations": {
+            "summary": "ClickHouse is not reading the order-events topic: broker-side reconciliation is blind",
+            "runbook_url": "https://github.com/davicafu/observe-kit/blob/main/docs/runbooks/observer-stalled.md"
+          }
         }
       ]
     }

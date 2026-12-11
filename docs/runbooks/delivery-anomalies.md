@@ -13,7 +13,7 @@ Alert `Delivery anomalies` fires once per rule when an event from the last long 
 | Rule | Severity | What it means | Check | Usual fix |
 |---|---|---|---|---|
 | `stuck_in_outbox` | error | Committed, not published, past the grace window | Is Kafka up? `orders` logs: `relay batch stopped` | Restore the broker; the relay publishes the backlog on its own |
-| `lost_before_broker` | error | Outbox row marked published, no broker copy | Was the row marked by hand or by a publisher bug that marks before the broker acks? | Fix the publisher to mark only after the ack; republish the event from the outbox |
+| `lost_before_broker` | error | Outbox row marked published, no broker copy | Is `Broker observer stalled` firing? Then the observer, not the producer, is at fault ([observer-stalled](observer-stalled.md)). Otherwise: was the row marked by hand or by a publisher bug that marks before the broker acks? | Fix the publisher to mark only after the ack; republish the event from the outbox |
 | `lost_in_consumer` | error | The group read past the event and left no outcome | Consumer restarts or crashes; offset resets (`kafka-consumer-groups.sh --describe`) | Make the consumer commit only after processing; replay the event |
 | `unrecovered_failure` | error | Failed, offset committed, never retried | `processing failed` logs; was `notifier` in `naive` mode? | Commit after success with retry (`safe` mode); replay the event |
 | `duplicate_processing` | error | Processed more than once by one group | Broker copies (`duplicate_publish`), consumer mode | Deduplicate by `event_id` in the side-effect transaction (`safe` mode) |

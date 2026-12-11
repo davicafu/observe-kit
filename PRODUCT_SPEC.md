@@ -200,6 +200,7 @@ Under steady load with no faults, the lab reports **zero anomalies**. A false po
 | Freshness | Events processed within 30 s of `committed` | 99% |
 
 - Alerts on anomaly counts and SLO burn rate, each with a runbook in `docs/runbooks/`.
+- An alert on the observer itself: when ClickHouse stops reading the topic, broker-side reconciliation is blind and every new event looks `lost_before_broker`.
 - A short-window demo mode, clearly labeled, makes alerts fire within minutes.
 
 ## 10. Fault scenarios
