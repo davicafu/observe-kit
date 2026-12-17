@@ -78,6 +78,10 @@ broker-down)
 	# Waits on delivery, not on the healthcheck: on a loaded host the Kafka CLI
 	# healthcheck can lag minutes behind a broker that already serves clients.
 	wait_for 420 "event processed after recovery" "settled $e"
+	# The audit consumer reconnects to Kafka on its own schedule, often after the
+	# notifier; until it re-reads the topic the event looks lost_before_broker.
+	wait_for 180 "audit consumer saw the event on the broker" \
+		"eq \"\$(ch \"SELECT count() FROM audit.event_lifecycle WHERE event_id = '$e' AND broker_copies > 0\")\" 1"
 	# Delivered with no loss, but long after the freshness threshold.
 	expect_anomalies "$e" "late"
 	check "one notification" eq "$(notifications "$e")" 1
