@@ -53,8 +53,10 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
-      # The Kafka CLI starts a JVM; on a 2-CPU VM one check takes ~12 s.
+      # Only checks the listener accepts connections. The Kafka CLI check started a
+      # second JVM (512 MB heap, ~12 s on a 2-CPU VM) every 15 s, which kept the
+      # VM saturated and made steady load fail. Scenarios wait on delivery anyway.
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/9092"]
       interval: 15s
       timeout: 30s
       retries: 20
@@ -126,6 +128,10 @@ services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.164.0
     command: ["--config=/etc/otelcol/config.yaml"]
+    # It exits if ClickHouse refuses connections at start (create_schema), and
+    # depends_on only orders the first start: without this, restarting both
+    # left it stopped and every checkpoint was lost.
+    restart: unless-stopped
     environment:
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}

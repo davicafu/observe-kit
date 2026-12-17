@@ -14,8 +14,9 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 20
   batch:
-    # Short timeout so checkpoints reach ClickHouse quickly enough for reconciliation.
-    timeout: 1s
+    # Fewer, larger inserts: each insert is a new ClickHouse part to merge, and at
+    # 1 s the merges fell behind under steady load. 5 s is well inside the 60 s grace.
+    timeout: 5s
     send_batch_size: 1000
 
 exporters:
