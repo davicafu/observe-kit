@@ -68,7 +68,7 @@ scenario-reset:
 
 ## load: steady load with no faults must raise zero anomalies (D=seconds, default 1800; R=orders/s, default 2)
 load:
-	./scripts/load.sh $(D) $(R)
+	./scripts/load.sh $(or $(D),1800) $(or $(R),2)
 
 ## observer-reset: recreate ClickHouse's Kafka consumer when "Broker observer stalled" fires
 observer-reset:
