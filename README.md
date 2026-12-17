@@ -51,6 +51,7 @@ make up                  # build the services, start the stack, apply the ClickH
 make smoke               # end-to-end check, about 2 min
 ```
 
+- `make load` places up to 2 orders/s for 30 minutes with no faults, then checks that every order was processed and no anomaly was raised (`D=<seconds> R=<orders/s>` to change it).
 - Anomalies dashboard: http://localhost:3000/d/observe-kit-anomalies (anonymous viewer). Click an `event_id` to open its lifecycle, trace and logs.
 - Services dashboard (rate, errors, p95 duration per span, from Prometheus): http://localhost:3000/d/observe-kit-red.
 - Grafana and the collector do not pick up changed config files by themselves: run `docker compose restart grafana` (dashboards, alerts) or `docker compose restart otel-collector`.
